@@ -41,7 +41,7 @@ Getting the project up and running is incredibly simple thanks to Docker.
 
 1. **Clone the repository:**
    ```bash
-   git clone https://github.com/yourusername/autonomous-data-analyst.git
+   git clone https://github.com/mferitb/autonomous-data-analyst.git
    cd autonomous-data-analyst
    ```
 
