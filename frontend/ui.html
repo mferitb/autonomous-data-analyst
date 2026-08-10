@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Autonomous Data Analyst — Query</title>
+  <meta name="description" content="Ask your database anything in plain English." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Fira+Code:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/css/base.css" />
+  <link rel="stylesheet" href="/static/css/ui.css" />
+</head>
+<body>
+
+  <!-- BACK BUTTON -->
+  <a href="/" class="back-btn">← Back to Home</a>
+  <!-- MAIN -->
+  <main>
+    <div class="page-header">
+      <h1>🔍 Ask Your Database</h1>
+      <p>Type a question in plain English — the AI will write and run the SQL for you.</p>
+    </div>
+
+    <!-- Query Card -->
+    <div class="query-card">
+      <div class="card-header">
+        <span>💬</span>
+        <h2>Natural Language Query</h2>
+      </div>
+      <div class="card-body">
+
+        <!-- Example Pills -->
+        <div class="examples">
+          <div class="examples-label">Quick examples</div>
+          <div class="example-pills">
+            <span class="pill" onclick="useExample(this)">How many total orders are there?</span>
+            <span class="pill" onclick="useExample(this)">Which product generated the most revenue?</span>
+            <span class="pill" onclick="useExample(this)">What is today's date?</span>
+            <span class="pill" onclick="useExample(this)">List all available tables</span>
+            <span class="pill" onclick="useExample(this)">What is the average order value?</span>
+          </div>
+        </div>
+
+        <!-- Textarea -->
+        <div class="textarea-wrap">
+          <textarea
+            id="query"
+            placeholder="e.g. What were the top selling products last month?"
+            maxlength="1000"
+            oninput="updateChar()"
+          ></textarea>
+        </div>
+
+        <!-- Submit row -->
+        <div class="submit-row">
+          <span class="char-count"><span id="char-num">0</span> / 1000</span>
+          <button id="submit-btn" onclick="submitQuery()">
+            <div class="spinner" id="spinner"></div>
+            <span id="btn-text">Analyze →</span>
+          </button>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- Result Card -->
+    <div class="result-wrap" id="result-wrap">
+      <div class="result-card">
+        <div class="result-header" id="result-header">
+          <span class="status-icon" id="status-icon"></span>
+          <span class="status-text" id="status-text"></span>
+        </div>
+        <div class="result-body" id="result-body"></div>
+      </div>
+    </div>
+
+    <!-- History -->
+    <div class="history-section" id="history-section" style="display: none;">
+      <div class="history-title">Recent Queries</div>
+      <div class="history-list" id="history-list"></div>
+    </div>
+
+  </main>
+
+  <script src="/static/js/app.js"></script>
+</body>
+</html>
