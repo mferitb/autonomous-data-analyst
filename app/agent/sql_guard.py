@@ -133,7 +133,7 @@ class ReadOnlySQLDatabase(SQLDatabase):
             result = connection.execution_options(stream_results=True).execute(text(sql))
             columns = unique_columns(list(result.keys()))
             data = [
-                {col: to_jsonable(value) for col, value in zip(columns, row)}
+                {col: to_jsonable(value) for col, value in zip(columns, row, strict=True)}
                 for row in result.fetchmany(max_rows)
             ]
             row_count = len(data)

@@ -1,0 +1,30 @@
+[project]
+name = "autonomous-data-analyst"
+version = "1.0.0"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"
+markers = [
+    "integration: needs the test PostgreSQL database (see README > Running the tests)",
+]
+filterwarnings = [
+    # langchain-community announces its sunset on import; not actionable in tests
+    "ignore:`langchain-community` is being sunset:DeprecationWarning",
+]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+
+[tool.ruff.lint]
+# pyflakes, pycodestyle, import order, bugbear: rules that catch real mistakes
+select = ["E", "F", "W", "I", "B"]
+ignore = [
+    "E501",  # long lines (inline CSS / SQL strings) are fine
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]

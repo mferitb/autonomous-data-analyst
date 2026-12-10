@@ -7,13 +7,13 @@ from typing import Any, Dict, Optional
 
 import httpx
 import ollama
-from langchain_community.agent_toolkits import SQLDatabaseToolkit
-from langchain_community.agent_toolkits import create_sql_agent
+from langchain_community.agent_toolkits import SQLDatabaseToolkit, create_sql_agent
 from langchain_ollama import ChatOllama
-from app.config import settings
+
 from app.agent.results import last_successful_query
 from app.agent.sql_guard import ReadOnlySQLDatabase
 from app.agent.tools import get_current_system_date
+from app.config import settings
 
 logger = logging.getLogger(__name__)
 

@@ -82,6 +82,32 @@ Direct dependencies are pinned in [`requirements.txt`](requirements.txt), the fu
 pip install -r requirements.txt -c constraints.txt
 ```
 
+### Running the tests
+
+```bash
+pip install -r requirements.txt -r requirements-dev.txt -c constraints.txt
+ruff check .
+pytest
+```
+
+Unit tests need no services: the agent, database and Ollama are replaced by fakes. Integration tests (`tests/integration`) run against a real PostgreSQL initialised with the project's scripts and are skipped when it is not reachable. To run them, start a throwaway database on another port and point the tests at it:
+
+```bash
+docker run -d --rm --name analyst_test_db -p 55432:5432 \
+  -e POSTGRES_USER=admin -e POSTGRES_PASSWORD=adminpassword -e POSTGRES_DB=analytics_db \
+  -e ANALYST_DB_USER=analyst_readonly -e ANALYST_DB_PASSWORD=analystpassword \
+  -v "$PWD/database/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro" \
+  -v "$PWD/database/readonly_role.sh:/docker-entrypoint-initdb.d/02-readonly_role.sh:ro" \
+  postgres:15-alpine
+
+POSTGRES_HOST=localhost POSTGRES_PORT=55432 pytest
+docker stop analyst_test_db
+```
+
+Environment variables override `.env`, so a local `.env` pointing at `db` does not interfere. Set `REQUIRE_DB=1` to make missing-database a failure instead of a skip.
+
+[GitHub Actions](.github/workflows/ci.yml) runs lint, the full test suite against a PostgreSQL service (initialised with the same scripts) and a Docker image build on every push to `main` and every pull request.
+
 ---
 
 ## 💡 How It Works
