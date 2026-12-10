@@ -73,8 +73,7 @@ class QueryResponse(BaseModel):
 
 SWAGGER_CSS = """
 <style>
-  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
-  body { font-family: 'Inter', sans-serif !important; background: linear-gradient(160deg, #f5f9ff 0%, #e3f2fd 100%) !important; background-attachment: fixed !important; }
+  body { font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif !important; background: linear-gradient(160deg, #f5f9ff 0%, #e3f2fd 100%) !important; background-attachment: fixed !important; }
   .swagger-ui .topbar { display: none !important; }
   .swagger-back-btn { position: absolute; top: 1.5rem; left: 1.5rem; text-decoration: none; font-size: 0.9rem; font-weight: 600; color: #1565c0; background: white; padding: 0.5rem 1rem; border-radius: 8px; box-shadow: 0 2px 8px rgba(21,101,192,.1); z-index: 100; transition: transform 0.2s, box-shadow 0.2s; }
   .swagger-back-btn:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(21,101,192,.2); }

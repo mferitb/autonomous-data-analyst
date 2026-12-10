@@ -5,10 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Autonomous Data Analyst — Query</title>
   <meta name="description" content="Ask your database anything in plain English." />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Fira+Code:wght@400;500&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/css/base.css" />
   <link rel="stylesheet" href="/static/css/ui.css" />
+  <script src="/static/js/app.js" defer></script>
 </head>
 <body>
 
@@ -24,41 +23,46 @@
     <!-- Query Card -->
     <div class="query-card">
       <div class="card-header">
-        <span>💬</span>
+        <span aria-hidden="true">💬</span>
         <h2>Natural Language Query</h2>
       </div>
       <div class="card-body">
 
         <!-- Example Pills -->
         <div class="examples">
-          <div class="examples-label">Quick examples</div>
-          <div class="example-pills">
-            <span class="pill" onclick="useExample(this)">How many total orders are there?</span>
-            <span class="pill" onclick="useExample(this)">Which product generated the most revenue?</span>
-            <span class="pill" onclick="useExample(this)">What is today's date?</span>
-            <span class="pill" onclick="useExample(this)">List all available tables</span>
-            <span class="pill" onclick="useExample(this)">What is the average order value?</span>
+          <div class="examples-label" id="examples-label">Quick examples</div>
+          <div class="example-pills" role="group" aria-labelledby="examples-label">
+            <button type="button" class="pill">How many sales are there?</button>
+            <button type="button" class="pill">Which product generated the most revenue?</button>
+            <button type="button" class="pill">Show total revenue by product category</button>
+            <button type="button" class="pill">What is the average sale amount?</button>
+            <button type="button" class="pill">Show the quantity sold per product</button>
+            <button type="button" class="pill">List all available tables</button>
           </div>
         </div>
 
         <!-- Textarea -->
         <div class="textarea-wrap">
+          <label for="query" class="visually-hidden">Your question</label>
           <textarea
             id="query"
-            placeholder="e.g. What were the top selling products last month?"
+            placeholder="e.g. Which product generated the most revenue?"
             maxlength="1000"
-            oninput="updateChar()"
           ></textarea>
         </div>
 
         <!-- Submit row -->
         <div class="submit-row">
-          <span class="char-count"><span id="char-num">0</span> / 1000</span>
-          <button id="submit-btn" onclick="submitQuery()">
-            <div class="spinner" id="spinner"></div>
-            <span id="btn-text">Analyze →</span>
-          </button>
+          <span class="char-count"><span id="char-num">0</span> / 1000 · Enter to send, Shift+Enter for a new line</span>
+          <div class="submit-actions">
+            <button type="button" id="cancel-btn" class="secondary-btn" hidden>Cancel</button>
+            <button type="button" id="submit-btn">
+              <span class="spinner" id="spinner" aria-hidden="true"></span>
+              <span id="btn-text">Analyze →</span>
+            </button>
+          </div>
         </div>
+        <p class="progress-note" id="progress-note" role="status" aria-live="polite"></p>
 
       </div>
     </div>
@@ -67,7 +71,7 @@
     <div class="result-wrap" id="result-wrap">
       <div class="result-card">
         <div class="result-header" id="result-header">
-          <span class="status-icon" id="status-icon"></span>
+          <span class="status-icon" id="status-icon" aria-hidden="true"></span>
           <span class="status-text" id="status-text"></span>
         </div>
         <div class="result-body" id="result-body"></div>
@@ -75,13 +79,17 @@
     </div>
 
     <!-- History -->
-    <div class="history-section" id="history-section" style="display: none;">
-      <div class="history-title">Recent Queries</div>
+    <div class="history-section" id="history-section" hidden>
+      <div class="history-head">
+        <div class="history-title">Recent Queries</div>
+        <button type="button" class="link-btn" id="history-clear">Clear</button>
+      </div>
       <div class="history-list" id="history-list"></div>
     </div>
 
   </main>
 
-  <script src="/static/js/app.js"></script>
+  <!-- Shared chart tooltip -->
+  <div class="chart-tooltip" id="chart-tooltip" role="tooltip" hidden></div>
 </body>
 </html>

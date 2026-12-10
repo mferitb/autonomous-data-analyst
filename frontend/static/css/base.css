@@ -30,16 +30,41 @@
   /* Status */
   --success: #00897b;
   --error:   #c62828;
+
+  /* Fonts: system stacks, so the pages make no external requests.
+     Inter / Fira Code are still used when installed locally. */
+  --font-sans: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "Fira Code", ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
 }
 
-html { 
+html {
   scroll-behavior: smooth;
   font-size: 110%; /* Slightly scales up the entire UI */
 }
 
 body {
-  font-family: 'Inter', sans-serif;
+  font-family: var(--font-sans);
   color: var(--text-dark);
+}
+
+/* The hidden attribute always wins over component display rules */
+[hidden] { display: none !important; }
+
+/* Text only for screen readers */
+.visually-hidden {
+  position: absolute;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Visible keyboard focus everywhere */
+:focus-visible {
+  outline: 3px solid var(--blue-400);
+  outline-offset: 2px;
 }
 
 /* Shared topbar / navbar logo */
