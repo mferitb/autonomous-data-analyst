@@ -10,11 +10,16 @@ psql -v ON_ERROR_STOP=1 \
   --username "$POSTGRES_USER" \
   --dbname "$POSTGRES_DB" \
   -v ro_user="$ANALYST_DB_USER" \
-  -v ro_pass="$ANALYST_DB_PASSWORD" \
+  -v ro_credential="$ANALYST_DB_PASSWORD" \
   -v db_name="$POSTGRES_DB" <<'EOSQL'
--- Login role with no special powers.
-CREATE ROLE :"ro_user" LOGIN PASSWORD :'ro_pass'
-  NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+-- Login role with no special powers. The statement is built with format():
+-- %I / %L quote the role name and credential safely, and the value is only
+-- known at run time (it comes from the ANALYST_DB_PASSWORD environment variable).
+SELECT format(
+  'CREATE ROLE %I LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS',
+  :'ro_user',
+  :'ro_credential'
+) \gexec
 
 -- Every session of this role starts read-only and cannot run forever.
 ALTER ROLE :"ro_user" SET default_transaction_read_only = on;

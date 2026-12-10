@@ -1,6 +1,6 @@
-from urllib.parse import quote_plus
-
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import URL
+
 
 class Settings(BaseSettings):
     # Admin connection (schema setup / maintenance only, never used by the agent)
@@ -30,13 +30,25 @@ class Settings(BaseSettings):
     # Print the agent's full Thought/Action trace (prompts and data) to stdout
     AGENT_VERBOSE: bool = False
 
+    def _url(self, username: str, password: str) -> str:
+        # Let SQLAlchemy escape the credentials: hand-made quoting (e.g. quote_plus)
+        # turns spaces into "+", which SQLAlchemy does not decode back.
+        return URL.create(
+            "postgresql+psycopg2",
+            username=username,
+            password=password,
+            host=self.POSTGRES_HOST,
+            port=self.POSTGRES_PORT,
+            database=self.POSTGRES_DB,
+        ).render_as_string(hide_password=False)
+
     @property
     def database_url(self) -> str:
-        return f"postgresql+psycopg2://{quote_plus(self.POSTGRES_USER)}:{quote_plus(self.POSTGRES_PASSWORD)}@{self.POSTGRES_HOST}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
+        return self._url(self.POSTGRES_USER, self.POSTGRES_PASSWORD)
 
     @property
     def analyst_database_url(self) -> str:
-        return f"postgresql+psycopg2://{quote_plus(self.ANALYST_DB_USER)}:{quote_plus(self.ANALYST_DB_PASSWORD)}@{self.POSTGRES_HOST}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
+        return self._url(self.ANALYST_DB_USER, self.ANALYST_DB_PASSWORD)
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
