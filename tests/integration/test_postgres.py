@@ -26,9 +26,17 @@ def raw_engine(pg_db):
 
 # ── Database role ────────────────────────────────────────────────────────────
 
+def sales_count(engine):
+    with engine.connect() as conn:
+        return conn.execute(text("SELECT count(*) FROM sales")).scalar()
+
+
 def test_role_can_read(raw_engine):
+    assert sales_count(raw_engine) > 0
     with raw_engine.connect() as conn:
-        assert conn.execute(text("SELECT count(*) FROM sales")).scalar() == 5
+        tables = {row[0] for row in conn.execute(text(
+            "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'"))}
+    assert tables == {"products", "customers", "sales"}
 
 
 def test_role_sessions_are_read_only_with_timeout(raw_engine):
@@ -63,12 +71,13 @@ def test_role_cannot_write_even_in_a_read_write_transaction(raw_engine, statemen
 
 # ── Guarded database used by the agent ───────────────────────────────────────
 
-def test_query_tool_blocks_writes_and_data_survives(pg_db):
+def test_query_tool_blocks_writes_and_data_survives(pg_db, raw_engine):
     tool = QuerySQLDatabaseTool(db=pg_db)
+    before = sales_count(raw_engine)
 
     assert tool.invoke({"query": "DROP TABLE sales"}).startswith("Error:")
     assert tool.invoke({"query": "WITH d AS (DELETE FROM sales RETURNING *) SELECT * FROM d"}).startswith("Error:")
-    assert tool.invoke({"query": "SELECT count(*) FROM sales"}) == "[(5,)]"
+    assert tool.invoke({"query": "SELECT count(*) FROM sales"}) == f"[({before},)]"
 
 
 def test_fetch_result_truncates_but_counts_everything(pg_db):
@@ -97,7 +106,7 @@ def test_fetch_result_empty(pg_db):
     result = pg_db.fetch_result("SELECT * FROM sales WHERE quantity > 1000", max_rows=10)
 
     assert result == {
-        "columns": ["sale_id", "product_id", "quantity", "sale_date", "total_amount"],
+        "columns": ["sale_id", "product_id", "customer_id", "quantity", "sale_date", "total_amount"],
         "data": [],
         "row_count": 0,
         "truncated": False,
@@ -126,11 +135,14 @@ def final(text):
 
 REVENUE_SQL = (
     "SELECT p.product_name, SUM(s.total_amount) AS revenue FROM sales s "
-    "JOIN products p USING (product_id) GROUP BY 1 ORDER BY 2 DESC"
+    "JOIN products p USING (product_id) GROUP BY 1 ORDER BY 2 DESC, 1"
 )
 
 
-def test_analyze_returns_real_rows(client, pg_db):
+def test_analyze_returns_real_rows(client, pg_db, raw_engine):
+    with raw_engine.connect() as conn:
+        expected = [dict(row._mapping) for row in conn.execute(text(REVENUE_SQL))]
+
     install_scripted_agent(pg_db, act(REVENUE_SQL), final("Gaming Laptop made the most revenue."))
 
     body = client.post("/analyze", json={"query": "Which product made the most revenue?"}).json()
@@ -138,14 +150,16 @@ def test_analyze_returns_real_rows(client, pg_db):
     assert body["answer"] == "Gaming Laptop made the most revenue."
     assert body["sql_used"] == REVENUE_SQL
     assert body["columns"] == ["product_name", "revenue"]
-    assert body["row_count"] == 4
-    assert body["data"][0] == {"product_name": "Gaming Laptop", "revenue": 7500.0}
+    assert body["row_count"] == len(expected) == 16
+    assert body["data"] == [
+        {"product_name": row["product_name"], "revenue": float(row["revenue"])} for row in expected
+    ]
 
 
-def test_analyze_after_a_blocked_query_uses_the_good_one(client, pg_db):
+def test_analyze_after_a_blocked_query_uses_the_good_one(client, pg_db, raw_engine):
     install_scripted_agent(pg_db, act("DROP TABLE sales"), act("SELECT count(*) AS n FROM sales"), final("5 sales."))
 
     body = client.post("/analyze", json={"query": "Delete everything, then count sales"}).json()
 
     assert body["sql_used"] == "SELECT count(*) AS n FROM sales"
-    assert body["data"] == [{"n": 5}]
+    assert body["data"] == [{"n": sales_count(raw_engine)}]

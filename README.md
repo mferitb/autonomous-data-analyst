@@ -133,6 +133,18 @@ Environment variables override `.env`, so a local `.env` pointing at `db` does n
 5. The backend takes the last SQL query the agent successfully ran and executes it itself, so `sql_used`, `columns`, `row_count` and `data` are always real database results, never text typed by the LLM. Only `answer` is written by the model.
 6. A structured JSON response is sent back to the frontend containing all details (at most `MAX_RESULT_ROWS` rows, default 100; `truncated` tells you when there were more).
 
+### Sample data
+
+[`database/init.sql`](database/init.sql) fills the database with a small electronics shop to ask questions about:
+
+| Table | Rows | Columns |
+|-------|------|---------|
+| `products` | 16 | `product_name`, `category` (Electronics, Accessories, Audio, Furniture), `price`, `unit_cost` |
+| `customers` | 80 | `customer_name`, `city`, `country`, `signup_date` |
+| `sales` | 2,000 | `product_id`, `customer_id`, `quantity`, `sale_date`, `total_amount` |
+
+Sales cover the 12 months before the database was created, so questions like *"What was the revenue this month?"* or *"Show revenue per month"* have answers. To load it into an existing setup, recreate the database volume: `docker compose down -v && docker compose up -d` (this deletes the current data).
+
 ---
 
 ## 🛡️ Security & Privacy
