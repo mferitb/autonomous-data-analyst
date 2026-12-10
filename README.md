@@ -197,7 +197,9 @@ Counters live in memory of the single API process. Behind a reverse proxy every 
 
 ## 📄 License
 
-This project is open-source and available under the MIT License.
+This project is open-source and available under the [MIT License](LICENSE).
+
+## 📸 Screenshots
 
 <img width="973" height="708" alt="Ekran görüntüsü 2026-08-10 174416" src="https://github.com/user-attachments/assets/d876b0f1-a4d1-4caa-8f87-8453042943c7" />
 <img width="1105" height="926" alt="Ekran görüntüsü 2026-08-10 174407" src="https://github.com/user-attachments/assets/b9058fd1-9356-4f03-b0fb-d50cc191e347" />
