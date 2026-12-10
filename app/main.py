@@ -1,20 +1,45 @@
+import logging
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from fastapi import FastAPI, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from fastapi.openapi.docs import get_swagger_ui_html
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from app.agent.core import ask_data_analyst
+from app.agent.core import (
+    AgentUnavailableError,
+    ask_data_analyst,
+    check_database,
+    check_llm,
+    get_analyst,
+)
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+logger = logging.getLogger("app")
 
 # ── Paths ────────────────────────────────────────────────────────────────────
 BASE_DIR     = Path(__file__).resolve().parent.parent
 FRONTEND_DIR = BASE_DIR / "frontend"
 
+# ── Lifespan ─────────────────────────────────────────────────────────────────
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # Warm up the agent, but never block startup on it: if Postgres is not ready
+    # yet, the agent is built on the first request instead.
+    try:
+        await run_in_threadpool(get_analyst)
+    except AgentUnavailableError as e:
+        logger.warning("Agent not ready at startup (%s); will retry on first request.", e)
+    yield
+
 # ── App ──────────────────────────────────────────────────────────────────────
 app = FastAPI(
+    lifespan=lifespan,
     title="Autonomous Data Analyst",
     description="An AI agent that translates natural language queries into SQL and returns structured JSON results.",
     version="1.0.0",
@@ -106,8 +131,22 @@ async def custom_swagger_ui():
 
 @app.get("/health", tags=["System"])
 def health_check():
-    """Health check endpoint to verify the API is running."""
-    return {"status": "healthy", "message": "Autonomous Data Analyst API is running."}
+    """
+    Readiness check of the API and the services it depends on.
+
+    Returns 200 with `"status": "healthy"` when the database and the Ollama
+    model are both reachable, otherwise 503 with `"status": "degraded"` and the
+    failing check(s) described in `checks`.
+    """
+    checks = {
+        "database": check_database() or "ok",
+        "llm": check_llm() or "ok",
+    }
+    healthy = all(value == "ok" for value in checks.values())
+    return JSONResponse(
+        status_code=200 if healthy else 503,
+        content={"status": "healthy" if healthy else "degraded", "checks": checks},
+    )
 
 @app.post("/analyze", response_model=QueryResponse, tags=["Analysis"])
 def analyze_data(request: QueryRequest):
@@ -124,4 +163,7 @@ def analyze_data(request: QueryRequest):
     if not request.query.strip():
         raise HTTPException(status_code=400, detail="The query string cannot be empty.")
 
-    return QueryResponse(**ask_data_analyst(request.query))
+    try:
+        return QueryResponse(**ask_data_analyst(request.query))
+    except AgentUnavailableError as e:
+        raise HTTPException(status_code=503, detail=str(e)) from e

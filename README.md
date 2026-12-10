@@ -35,7 +35,7 @@ Getting the project up and running is incredibly simple thanks to Docker.
 ### Prerequisites
 - [Docker](https://www.docker.com/) and Docker Compose installed.
 - [Ollama](https://ollama.ai/) installed locally and running.
-- Ensure you have pulled your preferred model in Ollama (e.g., `ollama run llama3`).
+- Pull the model the agent uses (default `llama3.1`): `ollama pull llama3.1`.
 
 ### Installation & Deployment
 
@@ -47,7 +47,7 @@ Getting the project up and running is incredibly simple thanks to Docker.
 
 2. **Start the containers:**
    ```bash
-   docker-compose up -d
+   docker compose up -d
    ```
    *This command will spin up the PostgreSQL database and the FastAPI application.*
 
@@ -55,6 +55,32 @@ Getting the project up and running is incredibly simple thanks to Docker.
    - **Landing Page:** [http://localhost:8000/](http://localhost:8000/)
    - **Query UI:** [http://localhost:8000/ui](http://localhost:8000/ui)
    - **API Documentation (Swagger):** [http://localhost:8000/docs](http://localhost:8000/docs)
+   - **Health check:** [http://localhost:8000/health](http://localhost:8000/health) — `200` when the database and the Ollama model are reachable, `503` with the failing check otherwise.
+
+The API starts even if Postgres or Ollama is not up yet: `/analyze` answers `503` with a clear message (for example *"Run: ollama pull llama3.1"*) and recovers on its own once the service is available.
+
+### Configuration
+
+All settings are environment variables (or entries in `.env`; see [`.env.example`](.env.example)):
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `OLLAMA_MODEL` | `llama3.1` | Ollama model the agent uses |
+| `OLLAMA_BASE_URL` | `http://host.docker.internal:11434` | Ollama address (use `http://localhost:11434` outside Docker) |
+| `OLLAMA_TIMEOUT_SECONDS` | `120` | Timeout of one LLM call |
+| `AGENT_MAX_ITERATIONS` / `AGENT_MAX_EXECUTION_TIME` | `20` / `120` | Limits of the agent loop |
+| `AGENT_VERBOSE` | `false` | Log the agent's full reasoning trace (includes data) |
+| `MAX_RESULT_ROWS` | `100` | Rows returned per answer |
+| `SQL_STATEMENT_TIMEOUT_MS` | `15000` | Maximum run time of one SQL query |
+| `ANALYST_DB_USER` / `ANALYST_DB_PASSWORD` | `analyst_readonly` / … | Read-only database account |
+
+### Dependencies
+
+Direct dependencies are pinned in [`requirements.txt`](requirements.txt), the full tested tree in [`constraints.txt`](constraints.txt). Install locally the same way the Docker image does:
+
+```bash
+pip install -r requirements.txt -c constraints.txt
+```
 
 ---
 

@@ -1,8 +1,12 @@
 import json
 import logging
 import re
-from typing import Any, Dict
+import threading
+from dataclasses import dataclass
+from typing import Any, Dict, Optional
 
+import httpx
+import ollama
 from langchain_community.agent_toolkits import SQLDatabaseToolkit
 from langchain_community.agent_toolkits import create_sql_agent
 from langchain_ollama import ChatOllama
@@ -13,36 +17,15 @@ from app.agent.tools import get_current_system_date
 
 logger = logging.getLogger(__name__)
 
-# 1. Database — read-only role, read-only session, statement timeout,
-#    and every query validated by sql_guard before it is executed.
-db = ReadOnlySQLDatabase.from_uri(
-    settings.analyst_database_url,
-    sample_rows_in_table_info=3,
-    engine_args={
-        "connect_args": {
-            "options": (
-                "-c default_transaction_read_only=on "
-                f"-c statement_timeout={settings.SQL_STATEMENT_TIMEOUT_MS}"
-            )
-        },
-        "pool_pre_ping": True,
-    },
-)
 
-# 2. LLM (local Ollama)
-llm = ChatOllama(
-    model="llama3.1",
-    temperature=0,
-    base_url="http://host.docker.internal:11434"
-)
+class AgentUnavailableError(RuntimeError):
+    """The database or the LLM the agent depends on cannot be reached right now."""
 
-# 3. Toolkit
-toolkit = SQLDatabaseToolkit(db=db, llm=llm)
 
-# 4. Custom tools
+# Custom tools given to the agent next to the SQL toolkit
 custom_tools = [get_current_system_date]
 
-# 5. System prompt — kept minimal to not interfere with the ReAct agent's
+# System prompt — kept minimal to not interfere with the ReAct agent's
 #    own Thought → Action → Observation → Final Answer loop.
 #    Do NOT add numbered workflow steps — they cause Llama to output plain text
 #    instead of proper ReAct tool-call format.
@@ -113,21 +96,128 @@ def _handle_parse_error(error: Exception) -> str:
     )
 
 
-# 6. Agent executor
-agent_executor = create_sql_agent(
-    llm=llm,
-    toolkit=toolkit,
-    extra_tools=custom_tools,
-    verbose=True,
-    agent_executor_kwargs={
-        "handle_parsing_errors": _handle_parse_error,
-        # Needed to recover the SQL the agent actually executed
-        "return_intermediate_steps": True,
-    },
-    prefix=SYSTEM_PREFIX,
-    max_iterations=20,
-    max_execution_time=120,
-)
+# ── Construction (lazy) ──────────────────────────────────────────────────────
+# Nothing connects at import time: the app starts even when Postgres or Ollama
+# are not up yet, and the agent is built on first use (and retried until it works).
+
+@dataclass
+class Analyst:
+    db: ReadOnlySQLDatabase
+    executor: Any
+
+
+_analyst: Optional[Analyst] = None
+_analyst_lock = threading.Lock()
+
+
+def build_database() -> ReadOnlySQLDatabase:
+    """Read-only role, read-only session, statement timeout, and every query
+    validated by sql_guard before it is executed."""
+    return ReadOnlySQLDatabase.from_uri(
+        settings.analyst_database_url,
+        sample_rows_in_table_info=3,
+        engine_args={
+            "connect_args": {
+                "options": (
+                    "-c default_transaction_read_only=on "
+                    f"-c statement_timeout={settings.SQL_STATEMENT_TIMEOUT_MS}"
+                ),
+                "connect_timeout": 5,
+            },
+            "pool_pre_ping": True,
+        },
+    )
+
+
+def build_llm() -> ChatOllama:
+    return ChatOllama(
+        model=settings.OLLAMA_MODEL,
+        temperature=0,
+        base_url=settings.OLLAMA_BASE_URL,
+        client_kwargs={"timeout": settings.OLLAMA_TIMEOUT_SECONDS},
+    )
+
+
+def build_executor(llm: Any, db: ReadOnlySQLDatabase) -> Any:
+    return create_sql_agent(
+        llm=llm,
+        toolkit=SQLDatabaseToolkit(db=db, llm=llm),
+        extra_tools=custom_tools,
+        verbose=settings.AGENT_VERBOSE,
+        agent_executor_kwargs={
+            "handle_parsing_errors": _handle_parse_error,
+            # Needed to recover the SQL the agent actually executed
+            "return_intermediate_steps": True,
+        },
+        prefix=SYSTEM_PREFIX,
+        max_iterations=settings.AGENT_MAX_ITERATIONS,
+        max_execution_time=settings.AGENT_MAX_EXECUTION_TIME,
+    )
+
+
+def get_analyst() -> Analyst:
+    """Return the shared agent, building it on first use."""
+    global _analyst
+    if _analyst is None:
+        with _analyst_lock:
+            if _analyst is None:
+                try:
+                    db = build_database()
+                except Exception as e:
+                    logger.warning("Database is not reachable: %s", e)
+                    raise AgentUnavailableError("The database is not reachable right now.") from e
+                _analyst = Analyst(db=db, executor=build_executor(build_llm(), db))
+                logger.info("Agent ready (model=%s)", settings.OLLAMA_MODEL)
+    return _analyst
+
+
+def _llm_unavailable_reason(error: BaseException) -> Optional[str]:
+    """If `error` (or its cause) means Ollama cannot serve requests, say why."""
+    seen = set()
+    while error is not None and id(error) not in seen:
+        seen.add(id(error))
+        if isinstance(error, ollama.ResponseError) and getattr(error, "status_code", None) == 404:
+            return (
+                f"The model '{settings.OLLAMA_MODEL}' is not available in Ollama. "
+                f"Run: ollama pull {settings.OLLAMA_MODEL}"
+            )
+        if isinstance(error, (httpx.ConnectError, httpx.ConnectTimeout, ConnectionError)):
+            return "The language model service (Ollama) is not reachable right now."
+        error = error.__cause__ or error.__context__
+    return None
+
+
+# ── Health checks ────────────────────────────────────────────────────────────
+# Each returns None when healthy, or a short, safe-to-show problem description.
+
+def check_database() -> Optional[str]:
+    try:
+        get_analyst().db.run("SELECT 1")
+        return None
+    except Exception as e:
+        logger.warning("Database health check failed: %s", e)
+        return "unreachable"
+
+
+def _model_matches(installed: str, wanted: str) -> bool:
+    if installed == wanted:
+        return True
+    # "llama3.1" matches "llama3.1:latest" (Ollama's default tag)
+    return ":" not in wanted and installed == f"{wanted}:latest"
+
+
+def check_llm() -> Optional[str]:
+    try:
+        response = httpx.get(f"{settings.OLLAMA_BASE_URL.rstrip('/')}/api/tags", timeout=3.0)
+        response.raise_for_status()
+        models = response.json().get("models", [])
+    except Exception as e:
+        logger.warning("Ollama health check failed: %s", e)
+        return "unreachable"
+    names = [m.get("name") or m.get("model") or "" for m in models]
+    if not any(_model_matches(name, settings.OLLAMA_MODEL) for name in names):
+        return f"model '{settings.OLLAMA_MODEL}' is not pulled (run: ollama pull {settings.OLLAMA_MODEL})"
+    return None
 
 
 # ── Public API ────────────────────────────────────────────────────────────────
@@ -178,10 +268,18 @@ def ask_data_analyst(user_query: str) -> Dict[str, Any]:
     Only `answer` is written by the LLM. The other fields come from re-running
     the last SQL query the agent successfully executed, so the rows shown to the
     user are always real database rows.
+
+    Raises AgentUnavailableError when the database or Ollama cannot be reached.
     """
+    analyst = get_analyst()
+
     try:
-        response = agent_executor.invoke({"input": user_query})
-    except Exception:
+        response = analyst.executor.invoke({"input": user_query})
+    except Exception as e:
+        reason = _llm_unavailable_reason(e)
+        if reason:
+            logger.warning("LLM unavailable: %s", e)
+            raise AgentUnavailableError(reason) from e
         logger.exception("Agent failed for query: %r", user_query)
         return _empty_result("The agent ran into an internal error. Please try again.")
 
@@ -192,7 +290,7 @@ def ask_data_analyst(user_query: str) -> Dict[str, Any]:
         return result
 
     try:
-        result.update(db.fetch_result(sql, settings.MAX_RESULT_ROWS))
+        result.update(analyst.db.fetch_result(sql, settings.MAX_RESULT_ROWS))
         result["sql_used"] = sql
     except Exception:
         # The agent's query worked moments ago; if re-running it fails we still

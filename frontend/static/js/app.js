@@ -43,13 +43,13 @@ async function submitQuery() {
       body: JSON.stringify({ query }),
     });
 
-    const data = await res.json();
+    const data = await res.json().catch(() => null);
 
-    if (res.ok) {
+    if (res.ok && data) {
       renderResult(data);
       addHistory(query);
     } else {
-      renderError(data.detail || 'Unknown error');
+      renderError(errorMessage(res, data));
     }
   } catch (err) {
     renderError('Network error: ' + err.message);
@@ -178,6 +178,16 @@ function renderResult(data) {
   body.appendChild(jsonWrap);
 
   wrap.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+// ── Error message from an API response ───────────────────────────────────────
+function errorMessage(res, data) {
+  const detail = data && data.detail;
+  if (typeof detail === 'string') return detail;
+  // FastAPI validation errors: [{ loc, msg, type }, ...]
+  if (Array.isArray(detail)) return detail.map(d => d.msg || JSON.stringify(d)).join('\n');
+  if (res.status === 503) return 'The service is temporarily unavailable. Please try again shortly.';
+  return `Request failed (HTTP ${res.status}).`;
 }
 
 // ── Render error ─────────────────────────────────────────────────────────────
