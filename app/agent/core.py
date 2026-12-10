@@ -7,11 +7,11 @@ from typing import Any, Dict, Optional
 
 import httpx
 import ollama
-from langchain_community.agent_toolkits import SQLDatabaseToolkit, create_sql_agent
 from langchain_ollama import ChatOllama
 
 from app.agent.results import last_successful_query
 from app.agent.sql_guard import ReadOnlySQLDatabase
+from app.agent.sql_tools import create_sql_react_agent
 from app.agent.tools import get_current_system_date
 from app.config import settings
 
@@ -22,7 +22,7 @@ class AgentUnavailableError(RuntimeError):
     """The database or the LLM the agent depends on cannot be reached right now."""
 
 
-# Custom tools given to the agent next to the SQL toolkit
+# Custom tools given to the agent next to the SQL tools
 custom_tools = [get_current_system_date]
 
 # System prompt — kept minimal to not interfere with the ReAct agent's
@@ -139,19 +139,18 @@ def build_llm() -> ChatOllama:
 
 
 def build_executor(llm: Any, db: ReadOnlySQLDatabase) -> Any:
-    return create_sql_agent(
-        llm=llm,
-        toolkit=SQLDatabaseToolkit(db=db, llm=llm),
+    return create_sql_react_agent(
+        llm,
+        db,
+        prefix=SYSTEM_PREFIX,
         extra_tools=custom_tools,
         verbose=settings.AGENT_VERBOSE,
-        agent_executor_kwargs={
-            "handle_parsing_errors": _handle_parse_error,
-            # Needed to recover the SQL the agent actually executed
-            "return_intermediate_steps": True,
-        },
-        prefix=SYSTEM_PREFIX,
+        handle_parsing_errors=_handle_parse_error,
+        # Needed to recover the SQL the agent actually executed
+        return_intermediate_steps=True,
         max_iterations=settings.AGENT_MAX_ITERATIONS,
         max_execution_time=settings.AGENT_MAX_EXECUTION_TIME,
+        early_stopping_method="force",
     )
 
 

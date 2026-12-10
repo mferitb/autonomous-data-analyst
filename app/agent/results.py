@@ -12,7 +12,7 @@ import math
 import uuid
 from typing import Any, Iterable, List, Optional, Sequence, Tuple
 
-# Name of LangChain's SQL execution tool (QuerySQLDatabaseTool)
+# Name of the agent's SQL execution tool (see sql_tools.py)
 QUERY_TOOL_NAME = "sql_db_query"
 
 

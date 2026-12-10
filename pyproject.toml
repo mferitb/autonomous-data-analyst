@@ -11,8 +11,8 @@ markers = [
     "integration: needs the test PostgreSQL database (see README > Running the tests)",
 ]
 filterwarnings = [
-    # langchain-community announces its sunset on import; not actionable in tests
-    "ignore:`langchain-community` is being sunset:DeprecationWarning",
+    # Deprecations in our own dependencies should be seen, not silently pile up
+    "error::DeprecationWarning:app.*",
 ]
 
 [tool.ruff]

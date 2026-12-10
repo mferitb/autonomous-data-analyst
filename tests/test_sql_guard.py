@@ -1,10 +1,10 @@
 import pytest
-from langchain_community.tools.sql_database.tool import QuerySQLDatabaseTool
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.pool import StaticPool
 
 from app.agent.sql_guard import ReadOnlySQLDatabase, UnsafeQueryError, validate_read_only
+from app.agent.sql_tools import make_sql_tools
 
 ALLOWED = [
     "SELECT * FROM products",
@@ -57,8 +57,12 @@ def test_unsafe_statements_are_blocked(sql):
 
 
 def test_unsafe_query_error_is_reported_to_the_agent_not_raised():
-    # LangChain's query tool only turns SQLAlchemyError into an "Error: ..." observation.
+    # The query tool turns SQLAlchemyError into an "Error: ..." observation.
     assert issubclass(UnsafeQueryError, SQLAlchemyError)
+
+
+def query_tool(db):
+    return next(t for t in make_sql_tools(db, llm=None) if t.name == "sql_db_query")
 
 
 @pytest.fixture
@@ -71,7 +75,7 @@ def sqlite_db():
 
 
 def test_query_tool_returns_error_for_blocked_sql_and_keeps_data(sqlite_db):
-    tool = QuerySQLDatabaseTool(db=sqlite_db)
+    tool = query_tool(sqlite_db)
 
     assert tool.invoke({"query": "DROP TABLE products"}).startswith("Error: Only read-only SELECT")
     assert tool.invoke({"query": "SELECT count(*) FROM products"}) == "[(2,)]"
@@ -90,4 +94,55 @@ def test_fetch_result_returns_columns_rows_and_total(sqlite_db):
         "data": [{"id": 1, "name": "a"}],
         "row_count": 2,
         "truncated": True,
+    }
+
+
+# ── Agent tools (SQLite stand-in) ────────────────────────────────────────────
+
+def test_list_and_schema_tools(sqlite_db):
+    tools = {t.name: t for t in make_sql_tools(sqlite_db, llm=None)}
+
+    assert tools["sql_db_list_tables"].invoke("") == "products"
+    info = tools["sql_db_schema"].invoke("products")
+    assert "CREATE TABLE products" in info
+    assert "3 rows from products table:\nid\tname\n1\ta\n2\tb" in info
+    assert tools["sql_db_schema"].invoke("missing") == "Error: table_names {'missing'} not found in database"
+
+
+def test_query_tool_formats_rows_and_caps_them(sqlite_db):
+    sqlite_db.max_observation_rows = 1
+    tool = query_tool(sqlite_db)
+
+    assert tool.invoke({"query": "SELECT * FROM products WHERE id > 5"}) == ""
+    capped = tool.invoke({"query": "SELECT id, name FROM products ORDER BY id"})
+    assert capped.startswith("[(1, 'a')]\n(Only the first 1 rows are shown.")
+
+
+def test_query_tool_shortens_long_text(sqlite_db):
+    sqlite_db.max_string_length = 20
+    result = query_tool(sqlite_db).invoke({"query": "SELECT 'one two three four five six seven' AS t"})
+    assert result == "[('one two three...',)]"
+
+
+def test_query_checker_asks_the_llm():
+    from langchain_core.language_models.fake_chat_models import FakeListChatModel
+
+    llm = FakeListChatModel(responses=["SELECT 1"])
+    engine = create_engine("sqlite://")
+    checker = next(t for t in make_sql_tools(ReadOnlySQLDatabase(engine), llm) if t.name == "sql_db_query_checker")
+
+    assert checker.invoke({"query": "SELECT  1"}) == "SELECT 1"
+
+
+def test_agent_prompt_lists_every_tool():
+    from langchain_core.language_models.fake_chat_models import FakeListChatModel
+
+    from app.agent.core import SYSTEM_PREFIX
+    from app.agent.sql_tools import create_sql_react_agent
+
+    executor = create_sql_react_agent(
+        FakeListChatModel(responses=["x"]), ReadOnlySQLDatabase(create_engine("sqlite://")), prefix=SYSTEM_PREFIX
+    )
+    assert {t.name for t in executor.tools} == {
+        "sql_db_query", "sql_db_schema", "sql_db_list_tables", "sql_db_query_checker",
     }

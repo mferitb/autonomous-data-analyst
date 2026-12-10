@@ -5,12 +5,12 @@ and database/readonly_role.sh, connected as the read-only role.
 
 import psycopg2.errors
 import pytest
-from langchain_community.tools.sql_database.tool import QuerySQLDatabaseTool
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError
 
 import app.agent.core as core
+from app.agent.sql_tools import make_sql_tools
 from app.config import settings
 
 pytestmark = pytest.mark.integration
@@ -72,7 +72,7 @@ def test_role_cannot_write_even_in_a_read_write_transaction(raw_engine, statemen
 # ── Guarded database used by the agent ───────────────────────────────────────
 
 def test_query_tool_blocks_writes_and_data_survives(pg_db, raw_engine):
-    tool = QuerySQLDatabaseTool(db=pg_db)
+    tool = next(t for t in make_sql_tools(pg_db, llm=None) if t.name == "sql_db_query")
     before = sales_count(raw_engine)
 
     assert tool.invoke({"query": "DROP TABLE sales"}).startswith("Error:")
@@ -111,6 +111,24 @@ def test_fetch_result_empty(pg_db):
         "row_count": 0,
         "truncated": False,
     }
+
+
+def test_schema_tool_shows_tables_comments_and_sample_rows(pg_db):
+    tools = {t.name: t for t in make_sql_tools(pg_db, llm=None)}
+
+    assert tools["sql_db_list_tables"].invoke("") == "customers, products, sales"
+    info = tools["sql_db_schema"].invoke("sales, products")
+    assert "CREATE TABLE products" in info and "CREATE TABLE sales" in info
+    assert "One row per order line" in info          # table comment
+    assert "3 rows from sales table:" in info
+    assert tools["sql_db_schema"].invoke("nope").startswith("Error:")
+
+
+def test_query_observation_is_capped_for_the_model(pg_db):
+    observation = pg_db.run("SELECT sale_id FROM sales ORDER BY sale_id")
+
+    assert observation.count("),") == pg_db.max_observation_rows - 1
+    assert "Only the first 50 rows are shown" in observation
 
 
 def test_database_health_check(pg_db):
