@@ -51,6 +51,17 @@ Getting the project up and running is incredibly simple thanks to Docker.
    ```
    *This command will spin up the PostgreSQL database and the FastAPI application.*
 
+   `docker compose up` also loads [`docker-compose.override.yml`](docker-compose.override.yml), the development settings: the server reloads on code changes and serves `app/` and `frontend/` straight from your checkout. For a production-style run without them:
+   ```bash
+   docker compose -f docker-compose.yml up -d --build
+   ```
+
+   No Ollama on the host? Run it in Docker as well, then point the API at it with `OLLAMA_BASE_URL=http://ollama:11434` in `.env`:
+   ```bash
+   docker compose --profile ollama up -d
+   docker compose exec ollama ollama pull llama3.1
+   ```
+
 3. **Access the Application:**
    - **Landing Page:** [http://localhost:8000/](http://localhost:8000/)
    - **Query UI:** [http://localhost:8000/ui](http://localhost:8000/ui)

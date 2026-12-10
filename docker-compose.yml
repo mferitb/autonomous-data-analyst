@@ -2,6 +2,7 @@ services:
   db:
     image: postgres:15-alpine
     container_name: analyst_db
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-admin}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-adminpassword}
@@ -24,9 +25,10 @@ services:
   web:
     build: .
     container_name: analyst_api
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
-    volumes:
-      - .:/app
+    restart: unless-stopped
+    # Development extras (auto-reload, live source mount) live in
+    # docker-compose.override.yml, which `docker compose up` loads automatically.
+    # Production: docker compose -f docker-compose.yml up -d --build
     ports:
       # Only reachable from this machine. Set API_KEYS before exposing it on your network.
       - "127.0.0.1:8000:8000"
@@ -49,3 +51,18 @@ services:
     depends_on:
       db:
         condition: service_healthy
+
+  # Optional: run Ollama in Docker too instead of on the host.
+  #   docker compose --profile ollama up -d
+  #   docker compose exec ollama ollama pull llama3.1
+  # and set OLLAMA_BASE_URL=http://ollama:11434 in .env.
+  ollama:
+    image: ollama/ollama:latest
+    container_name: analyst_ollama
+    profiles: ["ollama"]
+    restart: unless-stopped
+    volumes:
+      - ollama_models:/root/.ollama
+
+volumes:
+  ollama_models:
