@@ -1,19 +1,21 @@
-version: '3.8'
-
 services:
   db:
     image: postgres:15-alpine
     container_name: analyst_db
     environment:
-      POSTGRES_USER: admin
-      POSTGRES_PASSWORD: adminpassword
-      POSTGRES_DB: analytics_db
+      POSTGRES_USER: ${POSTGRES_USER:-admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-adminpassword}
+      POSTGRES_DB: ${POSTGRES_DB:-analytics_db}
+      # Read-only role created by database/readonly_role.sh on first start
+      ANALYST_DB_USER: ${ANALYST_DB_USER:-analyst_readonly}
+      ANALYST_DB_PASSWORD: ${ANALYST_DB_PASSWORD:-analystpassword}
     ports:
       - "5432:5432"
     volumes:
-      - ./database/init.sql:/docker-entrypoint-initdb.d/init.sql
+      - ./database/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - ./database/readonly_role.sh:/docker-entrypoint-initdb.d/02-readonly_role.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U admin -d analytics_db"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -27,11 +29,12 @@ services:
     ports:
       - "8000:8000"
     environment:
-      - POSTGRES_USER=admin
-      - POSTGRES_PASSWORD=adminpassword
-      - POSTGRES_DB=analytics_db
+      # The API only gets the read-only credentials, never the admin password.
+      - POSTGRES_DB=${POSTGRES_DB:-analytics_db}
       - POSTGRES_HOST=db
       - POSTGRES_PORT=5432
+      - ANALYST_DB_USER=${ANALYST_DB_USER:-analyst_readonly}
+      - ANALYST_DB_PASSWORD=${ANALYST_DB_PASSWORD:-analystpassword}
     depends_on:
       db:
         condition: service_healthy

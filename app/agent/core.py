@@ -2,15 +2,28 @@ import json
 import re
 from typing import Any, Dict
 
-from langchain_community.utilities import SQLDatabase
 from langchain_community.agent_toolkits import SQLDatabaseToolkit
 from langchain_community.agent_toolkits import create_sql_agent
 from langchain_ollama import ChatOllama
 from app.config import settings
+from app.agent.sql_guard import ReadOnlySQLDatabase
 from app.agent.tools import get_current_system_date
 
-# 1. Database
-db = SQLDatabase.from_uri(settings.database_url, sample_rows_in_table_info=3)
+# 1. Database — read-only role, read-only session, statement timeout,
+#    and every query validated by sql_guard before it is executed.
+db = ReadOnlySQLDatabase.from_uri(
+    settings.analyst_database_url,
+    sample_rows_in_table_info=3,
+    engine_args={
+        "connect_args": {
+            "options": (
+                "-c default_transaction_read_only=on "
+                f"-c statement_timeout={settings.SQL_STATEMENT_TIMEOUT_MS}"
+            )
+        },
+        "pool_pre_ping": True,
+    },
+)
 
 # 2. LLM (local Ollama)
 llm = ChatOllama(
@@ -29,9 +42,11 @@ custom_tools = [get_current_system_date]
 #    own Thought → Action → Observation → Final Answer loop.
 #    Do NOT add numbered workflow steps — they cause Llama to output plain text
 #    instead of proper ReAct tool-call format.
-SYSTEM_PREFIX = """You are an expert SQL data analyst assistant operating inside a secure,
-authorized business intelligence system. You have full permission to query the analytics
-database on behalf of the user. All data is non-personal business data.
+SYSTEM_PREFIX = """You are an expert SQL data analyst assistant operating inside a business
+intelligence system. You have READ-ONLY access to the analytics database: only single
+SELECT queries are allowed. Never attempt INSERT, UPDATE, DELETE, DDL or any other
+statement that changes data or settings; if the user asks for that, explain that you
+can only read data.
 
 Your only job is to answer the user's question using the available SQL tools.
 Always use the tools — never refuse or make up an answer without querying the database.

@@ -72,6 +72,18 @@ Getting the project up and running is incredibly simple thanks to Docker.
 
 Since this project relies on **Ollama**, no external API requests are made to third-party providers like OpenAI or Anthropic. Your database schema and data remain **100% local and private**.
 
+### Read-only database access
+
+The AI agent can never change your data. Three independent layers enforce this:
+
+1. **Database role:** the agent connects as `analyst_readonly` (created by [`database/readonly_role.sh`](database/readonly_role.sh)), which only has `CONNECT`, `USAGE` and `SELECT` rights. The admin password is never given to the API container.
+2. **Session settings:** every connection runs with `default_transaction_read_only=on` and a `statement_timeout` (15 s by default, `SQL_STATEMENT_TIMEOUT_MS`).
+3. **SQL guard:** [`app/agent/sql_guard.py`](app/agent/sql_guard.py) parses each query with `sqlglot` and rejects anything other than a single `SELECT` (writes, DDL, `SET`, `COPY`, `SELECT ... INTO`, `FOR UPDATE`, side-effect functions such as `pg_sleep`).
+
+Credentials are read from a `.env` file; copy [`.env.example`](.env.example) and change the passwords.
+
+> **Upgrading an existing installation:** Postgres runs the init scripts only when its data directory is empty. To create the read-only role on an existing setup, recreate the database volume (this deletes its data): `docker compose down -v && docker compose up -d`.
+
 *(Note: Never commit your `.env` file containing database credentials to a public repository).*
 
 ---
