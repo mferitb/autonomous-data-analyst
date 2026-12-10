@@ -64,6 +64,12 @@
         </div>
         <p class="progress-note" id="progress-note" role="status" aria-live="polite"></p>
 
+        <!-- What the agent is doing, streamed live -->
+        <details class="agent-steps" id="agent-steps" hidden>
+          <summary id="agent-steps-summary">Agent steps</summary>
+          <ol class="agent-steps-list" id="agent-steps-list"></ol>
+        </details>
+
         <!-- API key (shown when the server requires one) -->
         <form class="api-key-row" id="api-key-form" hidden>
           <label for="api-key">This server requires an API key</label>

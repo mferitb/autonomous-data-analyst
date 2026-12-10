@@ -181,3 +181,27 @@ def test_analyze_after_a_blocked_query_uses_the_good_one(client, pg_db, raw_engi
 
     assert body["sql_used"] == "SELECT count(*) AS n FROM sales"
     assert body["data"] == [{"n": sales_count(raw_engine)}]
+
+
+def test_stream_reports_the_real_agents_steps(client, pg_db):
+    from tests.test_stream import parse_sse
+
+    install_scripted_agent(
+        pg_db,
+        "Thought: list tables\nAction: sql_db_list_tables\nAction Input: ",
+        act("DROP TABLE sales"),
+        act("SELECT count(*) AS n FROM sales"),
+        final("Counted."),
+    )
+
+    events = parse_sse(client.post("/analyze/stream", json={"query": "Count sales"}).text)
+
+    assert [(e["type"], e.get("tool")) for e in events] == [
+        ("step", "sql_db_list_tables"),
+        ("step", "sql_db_query"),
+        ("step_error", "sql_db_query"),
+        ("step", "sql_db_query"),
+        ("result", None),
+    ]
+    assert events[1]["detail"] == "DROP TABLE sales"
+    assert events[-1]["result"]["sql_used"] == "SELECT count(*) AS n FROM sales"

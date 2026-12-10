@@ -3,12 +3,13 @@ import logging
 import re
 import threading
 from dataclasses import dataclass
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 import httpx
 import ollama
 from langchain_ollama import ChatOllama
 
+from app.agent.progress import StepReporter
 from app.agent.results import last_successful_query
 from app.agent.sql_guard import ReadOnlySQLDatabase
 from app.agent.sql_tools import create_sql_react_agent
@@ -259,7 +260,9 @@ def _answer_text(raw_output: str) -> str:
     return raw_output.strip()
 
 
-def ask_data_analyst(user_query: str) -> Dict[str, Any]:
+def ask_data_analyst(
+    user_query: str, on_step: Optional[Callable[[Dict[str, Any]], None]] = None
+) -> Dict[str, Any]:
     """
     Passes the natural language query from the user to the SQL agent.
 
@@ -268,12 +271,20 @@ def ask_data_analyst(user_query: str) -> Dict[str, Any]:
     the last SQL query the agent successfully executed, so the rows shown to the
     user are always real database rows.
 
+    `on_step`, if given, is called with a small dict for every tool the agent
+    uses (see progress.StepReporter), so callers can show live progress.
+
     Raises AgentUnavailableError when the database or Ollama cannot be reached.
     """
     analyst = get_analyst()
 
     try:
-        response = analyst.executor.invoke({"input": user_query})
+        if on_step is None:
+            response = analyst.executor.invoke({"input": user_query})
+        else:
+            response = analyst.executor.invoke(
+                {"input": user_query}, config={"callbacks": [StepReporter(on_step)]}
+            )
     except Exception as e:
         reason = _llm_unavailable_reason(e)
         if reason:

@@ -85,8 +85,8 @@ class ConcurrencyLimiter:
         self._active = 0
         self._lock = threading.Lock()
 
-    @contextmanager
-    def slot(self, limit: int) -> Iterator[None]:
+    def acquire(self, limit: int) -> None:
+        """Take a slot, or raise 429 when `limit` analyses are already running."""
         with self._lock:
             if limit > 0 and self._active >= limit:
                 raise HTTPException(
@@ -95,11 +95,18 @@ class ConcurrencyLimiter:
                     headers={"Retry-After": "5"},
                 )
             self._active += 1
+
+    def release(self) -> None:
+        with self._lock:
+            self._active -= 1
+
+    @contextmanager
+    def slot(self, limit: int) -> Iterator[None]:
+        self.acquire(limit)
         try:
             yield
         finally:
-            with self._lock:
-                self._active -= 1
+            self.release()
 
     @property
     def active(self) -> int:

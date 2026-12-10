@@ -1,4 +1,7 @@
+import asyncio
+import json
 import logging
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -6,7 +9,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from fastapi.openapi.docs import get_swagger_ui_html
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -189,3 +192,89 @@ def analyze_data(request: QueryRequest, _client: str = Depends(enforce_rate_limi
             return QueryResponse(**ask_data_analyst(request.query))
         except AgentUnavailableError as e:
             raise HTTPException(status_code=503, detail=str(e)) from e
+
+
+# ── Streaming variant ────────────────────────────────────────────────────────
+
+_STREAM_HEARTBEAT_SECONDS = 15
+
+
+def _sse(event: Dict[str, Any]) -> str:
+    return f"event: {event['type']}\ndata: {json.dumps(event)}\n\n"
+
+
+@app.post(
+    "/analyze/stream",
+    tags=["Analysis"],
+    response_class=StreamingResponse,
+    responses={
+        200: {
+            "description": "Server-sent events: `step`, `step_error`, then one `result` or `error`",
+            "content": {"text/event-stream": {}},
+        },
+        401: {"description": "API keys are configured and the X-API-Key header is missing or wrong"},
+        429: {"description": "Rate limit reached, or too many questions in progress (see Retry-After)"},
+    },
+)
+async def analyze_data_stream(request: QueryRequest, _client: str = Depends(enforce_rate_limit)):
+    """
+    Same as `/analyze`, but streams the agent's progress as server-sent events
+    while it works:
+
+    - `step`: `{"tool", "label", "detail"?}` each time the agent uses a tool
+      (`detail` holds the SQL or the table names)
+    - `step_error`: `{"tool", "detail"}` when that tool returned an error
+      (for example a query the read-only guard rejected); the agent then retries
+    - `result`: `{"result": <the /analyze response>}`, the last event on success
+    - `error`: `{"status", "detail"}`, the last event on failure
+      (`503` when the database or Ollama is not reachable)
+
+    Authentication, the rate limit and the concurrency cap work as for `/analyze`
+    and are answered with plain HTTP errors before the stream starts.
+    """
+    if not request.query.strip():
+        raise HTTPException(status_code=400, detail="The query string cannot be empty.")
+
+    analysis_slots.acquire(settings.MAX_CONCURRENT_ANALYSES)
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue = asyncio.Queue()
+
+    def emit(event: Optional[Dict[str, Any]]) -> None:
+        try:
+            loop.call_soon_threadsafe(queue.put_nowait, event)
+        except RuntimeError:
+            pass   # the event loop is gone (server shutting down)
+
+    def work() -> None:
+        # Runs in its own thread: the agent is synchronous and slow. The slot is
+        # released when the agent finishes, even if the client has disconnected.
+        try:
+            result = QueryResponse(**ask_data_analyst(request.query, on_step=emit))
+            emit({"type": "result", "result": result.model_dump()})
+        except AgentUnavailableError as e:
+            emit({"type": "error", "status": 503, "detail": str(e)})
+        except Exception:
+            logger.exception("Streaming analysis failed for query: %r", request.query)
+            emit({"type": "error", "status": 500, "detail": "The analysis failed unexpectedly."})
+        finally:
+            analysis_slots.release()
+            emit(None)
+
+    threading.Thread(target=work, name="analysis", daemon=True).start()
+
+    async def events():
+        while True:
+            try:
+                event = await asyncio.wait_for(queue.get(), _STREAM_HEARTBEAT_SECONDS)
+            except asyncio.TimeoutError:
+                yield ": keep-alive\n\n"   # SSE comment: keeps proxies from closing an idle stream
+                continue
+            if event is None:
+                return
+            yield _sse(event)
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )

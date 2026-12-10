@@ -59,7 +59,12 @@ class FakeExecutor:
     steps: list = field(default_factory=list)
     error: Exception | None = None
 
-    def invoke(self, _inputs: dict) -> dict:
+    def invoke(self, _inputs: dict, config: dict | None = None) -> dict:
+        # Replay the steps to callback handlers, as the real AgentExecutor does
+        for handler in (config or {}).get("callbacks", []):
+            for action, observation in self.steps:
+                handler.on_agent_action(action)
+                handler.on_tool_end(observation)
         if self.error is not None:
             raise self.error
         return {"output": self.output, "intermediate_steps": self.steps}

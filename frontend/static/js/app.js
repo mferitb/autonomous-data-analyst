@@ -1,6 +1,6 @@
 /**
  * app.js — Interactive UI logic for ui.html
- * Handles: query submission (with timeout / cancel / elapsed time),
+ * Handles: query submission (streamed agent steps, timeout / cancel / elapsed time),
  *          result rendering (answer, SQL, bar chart, table, raw JSON),
  *          example pills, persistent history, keyboard shortcuts.
  *
@@ -83,12 +83,68 @@ function startProgress() {
   const note = $('progress-note');
   const tick = () => {
     const seconds = Math.round((Date.now() - started) / 1000);
+    const doing = (activeRequest && activeRequest.step) || 'Working';
     note.textContent = seconds < 10
-      ? `Working… ${seconds}s`
-      : `Working… ${seconds}s — local models can take a minute or more.`;
+      ? `${doing}… ${seconds}s`
+      : `${doing}… ${seconds}s — local models can take a minute or more.`;
   };
   tick();
   return setInterval(tick, 1000);
+}
+
+// ── Live agent steps ────────────────────────────────────────────────────────
+function resetSteps() {
+  $('agent-steps-list').replaceChildren();
+  $('agent-steps-summary').textContent = 'Agent steps';
+  $('agent-steps').open = true;
+  $('agent-steps').hidden = true;
+}
+
+function addStep(event) {
+  const list = $('agent-steps-list');
+  list.querySelectorAll('.agent-step.current').forEach(li => li.classList.remove('current'));
+  const item = el('li', 'agent-step current', event.label);
+  if (event.detail) item.appendChild(el('code', 'agent-step-detail', event.detail));
+  list.appendChild(item);
+  $('agent-steps').hidden = false;
+  if (activeRequest) activeRequest.step = event.label;
+}
+
+function markStepError(event) {
+  const last = $('agent-steps-list').lastElementChild;
+  if (!last) return;
+  // The agent reads the error and tries again; show it, briefly.
+  last.appendChild(el('span', 'agent-step-error', event.detail.replace(/^Error:\s*/, '')));
+}
+
+function finishSteps() {
+  const list = $('agent-steps-list');
+  list.querySelectorAll('.agent-step.current').forEach(li => li.classList.remove('current'));
+  const count = list.children.length;
+  if (!count) return;
+  $('agent-steps-summary').textContent = `Agent steps (${count})`;
+  $('agent-steps').open = false;
+}
+
+// Reads a text/event-stream response body, calling onEvent with each event's JSON data.
+async function readEvents(res, onEvent) {
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += value.replace(/\r\n/g, '\n');
+    let end;
+    while ((end = buffer.indexOf('\n\n')) >= 0) {
+      const frame = buffer.slice(0, end);
+      buffer = buffer.slice(end + 2);
+      const data = frame.split('\n')
+        .filter(line => line.startsWith('data:'))
+        .map(line => line.slice(5).trimStart())
+        .join('\n');
+      if (data) onEvent(JSON.parse(data));   // lines starting with ':' are keep-alives
+    }
+  }
 }
 
 function cancelQuery(reason = 'cancelled') {
@@ -110,13 +166,16 @@ async function submitQuery() {
   activeRequest = {
     controller,
     reason: null,
+    step: null,
     timer: setTimeout(() => cancelQuery('timeout'), REQUEST_TIMEOUT_MS),
-    ticker: startProgress(),
+    ticker: null,
   };
+  activeRequest.ticker = startProgress();
+  resetSteps();
   setBusy(true);
 
   try {
-    const res = await fetch('/analyze', {
+    const res = await fetch('/analyze/stream', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -125,15 +184,30 @@ async function submitQuery() {
       body: JSON.stringify({ query }),
       signal: controller.signal,
     });
-    const data = await res.json().catch(() => null);
 
-    if (res.ok && data) {
-      $('api-key-form').hidden = true;
-      renderResult(data);
-      addHistory(query);
-    } else {
+    // Authentication, rate limit and validation errors arrive before the stream starts
+    if (!res.ok) {
+      const data = await res.json().catch(() => null);
       if (res.status === 401) showApiKeyForm();
       renderError(errorMessage(res, data));
+      return;
+    }
+
+    let outcome = null;
+    await readEvents(res, event => {
+      if (event.type === 'step') addStep(event);
+      else if (event.type === 'step_error') markStepError(event);
+      else outcome = event;   // 'result' or 'error': the last event
+    });
+
+    if (outcome && outcome.type === 'result') {
+      $('api-key-form').hidden = true;
+      renderResult(outcome.result);
+      addHistory(query);
+    } else if (outcome && outcome.type === 'error') {
+      renderError(outcome.detail);
+    } else {
+      renderError('The connection closed before the analysis finished. Please try again.');
     }
   } catch (err) {
     if (err.name === 'AbortError') {
@@ -147,6 +221,7 @@ async function submitQuery() {
     clearTimeout(activeRequest.timer);
     clearInterval(activeRequest.ticker);
     activeRequest = null;
+    finishSteps();
     setBusy(false);
   }
 }

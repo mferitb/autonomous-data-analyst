@@ -489,3 +489,44 @@ button#submit-btn, .secondary-btn { white-space: nowrap; }
   font-size: 0.85rem;
 }
 .api-key-row input:focus { border-color: var(--blue-400); outline: none; }
+
+/* ── AGENT STEPS (live progress) ── */
+.agent-steps {
+  margin-top: 0.6rem;
+  font-size: 0.82rem;
+  color: var(--text-mid);
+}
+.agent-steps summary {
+  cursor: pointer;
+  width: fit-content;
+  font-weight: 600;
+  color: var(--blue-700);
+}
+.agent-steps-list {
+  margin: 0.5rem 0 0;
+  padding: 0 0 0 1.4rem;
+  display: grid;
+  gap: 0.35rem;
+}
+.agent-step { color: var(--text-dark); }
+.agent-step.current::after { content: " …"; color: var(--text-mid); }
+.agent-step-detail {
+  display: block;
+  margin-top: 0.2rem;
+  padding: 0.35rem 0.55rem;
+  background: var(--gray-100);
+  border: 1px solid var(--gray-200);
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  color: var(--text-dark);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 7.5em;
+  overflow: auto;
+}
+.agent-step-error {
+  display: block;
+  margin-top: 0.2rem;
+  color: var(--error);
+}

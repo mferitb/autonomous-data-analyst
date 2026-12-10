@@ -133,6 +133,23 @@ Environment variables override `.env`, so a local `.env` pointing at `db` does n
 5. The backend takes the last SQL query the agent successfully ran and executes it itself, so `sql_used`, `columns`, `row_count` and `data` are always real database results, never text typed by the LLM. Only `answer` is written by the model.
 6. A structured JSON response is sent back to the frontend containing all details (at most `MAX_RESULT_ROWS` rows, default 100; `truncated` tells you when there were more).
 
+### Live progress
+
+Local models can take a minute or more, so the query UI uses `POST /analyze/stream`, which takes the same request as `/analyze` but answers with [server-sent events](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events/Using_server-sent_events) while the agent works:
+
+```text
+event: step
+data: {"type": "step", "tool": "sql_db_query", "label": "Running SQL", "detail": "SELECT ..."}
+
+event: step_error
+data: {"type": "step_error", "tool": "sql_db_query", "detail": "Error: Only read-only SELECT queries are allowed (got DELETE)."}
+
+event: result
+data: {"type": "result", "result": { ...same body as /analyze... }}
+```
+
+The last event is either `result` or `error` (`{"status": 503, "detail": "..."}` when the database or Ollama is not reachable). API keys, the rate limit and the concurrency cap are checked before the stream starts and answered with ordinary `401` / `429` responses. Try it with `curl -N -X POST localhost:8000/analyze/stream -H "Content-Type: application/json" -d '{"query": "How many sales are there?"}'`.
+
 ### Sample data
 
 [`database/init.sql`](database/init.sql) fills the database with a small electronics shop to ask questions about:
