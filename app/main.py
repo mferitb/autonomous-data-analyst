@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
@@ -17,6 +17,8 @@ from app.agent.core import (
     check_llm,
     get_analyst,
 )
+from app.config import settings
+from app.security import analysis_slots, enforce_rate_limit
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("app")
@@ -31,6 +33,11 @@ FRONTEND_DIR = BASE_DIR / "frontend"
 async def lifespan(_app: FastAPI):
     # Warm up the agent, but never block startup on it: if Postgres is not ready
     # yet, the agent is built on the first request instead.
+    if not settings.api_keys:
+        logger.warning(
+            "API_KEYS is not set: /analyze accepts requests without an API key. "
+            "Set API_KEYS before exposing this server beyond your own machine."
+        )
     try:
         await run_in_threadpool(get_analyst)
     except AgentUnavailableError as e:
@@ -52,8 +59,10 @@ app.mount("/static", StaticFiles(directory=FRONTEND_DIR / "static"), name="stati
 
 # ── Data Models ──────────────────────────────────────────────────────────────
 
+MAX_QUERY_LENGTH = 1000
+
 class QueryRequest(BaseModel):
-    query: str
+    query: str = Field(max_length=MAX_QUERY_LENGTH, description="The question, in plain language.")
 
 class QueryResponse(BaseModel):
     """
@@ -147,8 +156,17 @@ def health_check():
         content={"status": "healthy" if healthy else "degraded", "checks": checks},
     )
 
-@app.post("/analyze", response_model=QueryResponse, tags=["Analysis"])
-def analyze_data(request: QueryRequest):
+@app.post(
+    "/analyze",
+    response_model=QueryResponse,
+    tags=["Analysis"],
+    responses={
+        401: {"description": "API keys are configured and the X-API-Key header is missing or wrong"},
+        429: {"description": "Rate limit reached, or too many questions in progress (see Retry-After)"},
+        503: {"description": "The database or Ollama is not reachable"},
+    },
+)
+def analyze_data(request: QueryRequest, _client: str = Depends(enforce_rate_limit)):
     """
     Accepts a natural language query, forwards it to the AI agent,
     and returns a structured JSON response with:
@@ -158,11 +176,16 @@ def analyze_data(request: QueryRequest):
     - **row_count**: total number of rows the query returned
     - **data**: result rows as dictionaries (at most `MAX_RESULT_ROWS`, default 100)
     - **truncated**: true when `data` holds fewer rows than `row_count`
+
+    When the server sets `API_KEYS`, send one of them in the `X-API-Key` header.
+    Each client may ask `RATE_LIMIT_PER_MINUTE` questions per minute, and at most
+    `MAX_CONCURRENT_ANALYSES` questions are processed at the same time.
     """
     if not request.query.strip():
         raise HTTPException(status_code=400, detail="The query string cannot be empty.")
 
-    try:
-        return QueryResponse(**ask_data_analyst(request.query))
-    except AgentUnavailableError as e:
-        raise HTTPException(status_code=503, detail=str(e)) from e
+    with analysis_slots.slot(settings.MAX_CONCURRENT_ANALYSES):
+        try:
+            return QueryResponse(**ask_data_analyst(request.query))
+        except AgentUnavailableError as e:
+            raise HTTPException(status_code=503, detail=str(e)) from e

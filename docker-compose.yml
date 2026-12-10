@@ -10,7 +10,8 @@ services:
       ANALYST_DB_USER: ${ANALYST_DB_USER:-analyst_readonly}
       ANALYST_DB_PASSWORD: ${ANALYST_DB_PASSWORD:-analystpassword}
     ports:
-      - "5432:5432"
+      # Only reachable from this machine; remove "127.0.0.1:" to expose it on your network
+      - "127.0.0.1:5432:5432"
     volumes:
       - ./database/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
       - ./database/readonly_role.sh:/docker-entrypoint-initdb.d/02-readonly_role.sh:ro
@@ -27,7 +28,8 @@ services:
     volumes:
       - .:/app
     ports:
-      - "8000:8000"
+      # Only reachable from this machine. Set API_KEYS before exposing it on your network.
+      - "127.0.0.1:8000:8000"
     environment:
       # The API only gets the read-only credentials, never the admin password.
       - POSTGRES_DB=${POSTGRES_DB:-analytics_db}
@@ -37,6 +39,9 @@ services:
       - ANALYST_DB_PASSWORD=${ANALYST_DB_PASSWORD:-analystpassword}
       - OLLAMA_MODEL=${OLLAMA_MODEL:-llama3.1}
       - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      - API_KEYS=${API_KEYS:-}
+      - RATE_LIMIT_PER_MINUTE=${RATE_LIMIT_PER_MINUTE:-10}
+      - MAX_CONCURRENT_ANALYSES=${MAX_CONCURRENT_ANALYSES:-2}
     extra_hosts:
       # Lets the container reach Ollama on the host on Linux too
       # (Docker Desktop on Windows/macOS provides this name already).

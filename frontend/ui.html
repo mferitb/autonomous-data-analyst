@@ -64,6 +64,15 @@
         </div>
         <p class="progress-note" id="progress-note" role="status" aria-live="polite"></p>
 
+        <!-- API key (shown when the server requires one) -->
+        <form class="api-key-row" id="api-key-form" hidden>
+          <label for="api-key">This server requires an API key</label>
+          <input type="password" id="api-key" autocomplete="off" spellcheck="false"
+                 placeholder="Paste your API key" />
+          <button type="submit" class="secondary-btn">Save &amp; retry</button>
+          <button type="button" class="link-btn" id="api-key-forget" hidden>Forget saved key</button>
+        </form>
+
       </div>
     </div>
 

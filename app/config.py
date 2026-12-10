@@ -30,6 +30,20 @@ class Settings(BaseSettings):
     # Print the agent's full Thought/Action trace (prompts and data) to stdout
     AGENT_VERBOSE: bool = False
 
+    # Access control for /analyze.
+    # API_KEYS: comma-separated keys accepted in the X-API-Key header. Empty = no
+    # authentication (fine on your own machine, never on a shared network).
+    API_KEYS: str = ""
+    # Requests per client (API key, or IP address without keys) per minute; 0 = unlimited
+    RATE_LIMIT_PER_MINUTE: int = 10
+    # Questions processed at the same time; more are refused with 429 (the local LLM
+    # handles one at a time well, a queue of slow requests helps nobody)
+    MAX_CONCURRENT_ANALYSES: int = 2
+
+    @property
+    def api_keys(self) -> list[str]:
+        return [key.strip() for key in self.API_KEYS.split(",") if key.strip()]
+
     def _url(self, username: str, password: str) -> str:
         # Let SQLAlchemy escape the credentials: hand-made quoting (e.g. quote_plus)
         # turns spaces into "+", which SQLAlchemy does not decode back.

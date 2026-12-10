@@ -73,6 +73,9 @@ All settings are environment variables (or entries in `.env`; see [`.env.example
 | `MAX_RESULT_ROWS` | `100` | Rows returned per answer |
 | `SQL_STATEMENT_TIMEOUT_MS` | `15000` | Maximum run time of one SQL query |
 | `ANALYST_DB_USER` / `ANALYST_DB_PASSWORD` | `analyst_readonly` / … | Read-only database account |
+| `API_KEYS` | *(empty)* | Comma-separated keys required in the `X-API-Key` header; empty = no authentication |
+| `RATE_LIMIT_PER_MINUTE` | `10` | Questions per client (API key, or IP) per minute; `0` = unlimited |
+| `MAX_CONCURRENT_ANALYSES` | `2` | Questions processed at the same time; more get `429` |
 
 ### Dependencies
 
@@ -134,6 +137,17 @@ The AI agent can never change your data. Three independent layers enforce this:
 3. **SQL guard:** [`app/agent/sql_guard.py`](app/agent/sql_guard.py) parses each query with `sqlglot` and rejects anything other than a single `SELECT` (writes, DDL, `SET`, `COPY`, `SELECT ... INTO`, `FOR UPDATE`, side-effect functions such as `pg_sleep`).
 
 Credentials are read from a `.env` file; copy [`.env.example`](.env.example) and change the passwords.
+
+### Access control
+
+`/analyze` runs a local LLM and database queries, so it is protected against misuse:
+
+- **API keys:** set `API_KEYS` (comma-separated) and clients must send one in the `X-API-Key` header; otherwise they get `401`. The query UI asks for the key when the server requires one and remembers it in the browser's local storage. Generate a key with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. With `API_KEYS` empty the API is open and logs a warning at startup.
+- **Rate limit:** each client (its API key, or its IP address without keys) may ask `RATE_LIMIT_PER_MINUTE` questions per minute; beyond that the API answers `429` with a `Retry-After` header.
+- **Concurrency cap:** at most `MAX_CONCURRENT_ANALYSES` questions run at the same time; extra requests get `429` instead of queueing behind a slow model.
+- **Local-only ports:** `docker-compose.yml` publishes the API and Postgres on `127.0.0.1` only. Set `API_KEYS` (and real database passwords) before exposing them on a network.
+
+Counters live in memory of the single API process. Behind a reverse proxy every request appears to come from the proxy's address, so use API keys there.
 
 > **Upgrading an existing installation:** Postgres runs the init scripts only when its data directory is empty. To create the read-only role on an existing setup, recreate the database volume (this deletes its data): `docker compose down -v && docker compose up -d`.
 

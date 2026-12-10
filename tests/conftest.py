@@ -15,7 +15,9 @@ from fastapi.testclient import TestClient
 from langchain_core.agents import AgentAction
 
 import app.agent.core as core
+from app.config import settings
 from app.main import app
+from app.security import rate_limiter
 
 
 @pytest.fixture(autouse=True)
@@ -24,6 +26,18 @@ def reset_agent():
     core._analyst = None
     yield
     core._analyst = None
+
+
+@pytest.fixture(autouse=True)
+def default_access_control(monkeypatch):
+    """Known access-control settings (a local .env must not change test results)
+    and fresh rate-limit counters for every test."""
+    monkeypatch.setattr(settings, "API_KEYS", "")
+    monkeypatch.setattr(settings, "RATE_LIMIT_PER_MINUTE", 10)
+    monkeypatch.setattr(settings, "MAX_CONCURRENT_ANALYSES", 2)
+    rate_limiter.reset()
+    yield
+    rate_limiter.reset()
 
 
 @pytest.fixture

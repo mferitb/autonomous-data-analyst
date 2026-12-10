@@ -10,6 +10,7 @@
 
 const REQUEST_TIMEOUT_MS = 180_000;   // agent limit (120 s) + database + margin
 const HISTORY_KEY        = 'ada.queryHistory';
+const API_KEY_STORAGE    = 'ada.apiKey';
 const HISTORY_MAX        = 8;
 const CHART_MIN_ROWS     = 2;
 const CHART_MAX_ROWS     = 30;
@@ -34,6 +35,26 @@ function formatCell(value) {
   if (typeof value === 'number') return numberFormat.format(value);
   if (typeof value === 'object') return JSON.stringify(value);
   return String(value);
+}
+
+// ── API key (only needed when the server sets API_KEYS) ──────────────────────
+function getApiKey() {
+  try { return localStorage.getItem(API_KEY_STORAGE) || ''; } catch { return ''; }
+}
+
+function setApiKey(key) {
+  try {
+    if (key) localStorage.setItem(API_KEY_STORAGE, key);
+    else localStorage.removeItem(API_KEY_STORAGE);
+  } catch {
+    // Storage disabled: the key cannot be remembered.
+  }
+}
+
+function showApiKeyForm() {
+  $('api-key-form').hidden = false;
+  $('api-key-forget').hidden = !getApiKey();
+  $('api-key').focus();
 }
 
 // ── Char counter & examples ─────────────────────────────────────────────────
@@ -97,16 +118,21 @@ async function submitQuery() {
   try {
     const res = await fetch('/analyze', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(getApiKey() ? { 'X-API-Key': getApiKey() } : {}),
+      },
       body: JSON.stringify({ query }),
       signal: controller.signal,
     });
     const data = await res.json().catch(() => null);
 
     if (res.ok && data) {
+      $('api-key-form').hidden = true;
       renderResult(data);
       addHistory(query);
     } else {
+      if (res.status === 401) showApiKeyForm();
       renderError(errorMessage(res, data));
     }
   } catch (err) {
@@ -379,6 +405,21 @@ document.addEventListener('DOMContentLoaded', () => {
   $('submit-btn').addEventListener('click', submitQuery);
   $('cancel-btn').addEventListener('click', () => cancelQuery('cancelled'));
   document.querySelectorAll('.pill').forEach(p => p.addEventListener('click', () => setQuery(p.textContent.trim())));
+
+  $('api-key-form').addEventListener('submit', e => {
+    e.preventDefault();
+    const key = $('api-key').value.trim();
+    if (!key) return;
+    setApiKey(key);
+    $('api-key').value = '';
+    $('api-key-form').hidden = true;
+    submitQuery();
+  });
+  $('api-key-forget').addEventListener('click', () => {
+    setApiKey('');
+    $('api-key-forget').hidden = true;
+    $('api-key').focus();
+  });
 
   $('history-clear').addEventListener('click', () => {
     saveHistory([]);
