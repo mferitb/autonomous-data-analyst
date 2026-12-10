@@ -41,7 +41,7 @@ Getting the project up and running is incredibly simple thanks to Docker.
 
 1. **Clone the repository:**
    ```bash
-   git clone https://github.com/yourusername/autonomous-data-analyst.git
+   git clone https://github.com/mferitb/autonomous-data-analyst.git
    cd autonomous-data-analyst
    ```
 
@@ -169,3 +169,10 @@ Counters live in memory of the single API process. Behind a reverse proxy every 
 ## 📄 License
 
 This project is open-source and available under the MIT License.
+
+<img width="973" height="708" alt="Ekran görüntüsü 2026-08-10 174416" src="https://github.com/user-attachments/assets/d876b0f1-a4d1-4caa-8f87-8453042943c7" />
+<img width="1105" height="926" alt="Ekran görüntüsü 2026-08-10 174407" src="https://github.com/user-attachments/assets/b9058fd1-9356-4f03-b0fb-d50cc191e347" />
+<img width="767" height="930" alt="Ekran görüntüsü 2026-08-10 174843" src="https://github.com/user-attachments/assets/82022d3a-a239-4cae-9468-c6e10c810234" />
+<img width="1191" height="940" alt="Ekran görüntüsü 2026-08-10 174743" src="https://github.com/user-attachments/assets/97b73a24-2aaf-471a-8121-47b5b1370f18" />
+
+
