@@ -5,7 +5,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.agent.core import ask_data_analyst
 
@@ -31,11 +31,18 @@ class QueryRequest(BaseModel):
     query: str
 
 class QueryResponse(BaseModel):
-    """Structured JSON response returned by the AI agent."""
+    """
+    Structured JSON response returned by the AI agent.
+
+    Only `answer` is written by the LLM; every other field comes from executing
+    the agent's SQL against the database.
+    """
     answer: str
     sql_used: Optional[str] = None
+    columns: List[str] = Field(default_factory=list)
     row_count: int = 0
-    data: List[Dict[str, Any]] = []
+    data: List[Dict[str, Any]] = Field(default_factory=list)
+    truncated: bool = False
 
 # ── Swagger CSS ──────────────────────────────────────────────────────────────
 
@@ -107,19 +114,14 @@ def analyze_data(request: QueryRequest):
     """
     Accepts a natural language query, forwards it to the AI agent,
     and returns a structured JSON response with:
-    - **answer**: plain English summary of the result
+    - **answer**: plain English summary written by the agent
     - **sql_used**: the exact SQL query that was executed
-    - **row_count**: number of rows returned
-    - **data**: list of result row dictionaries (max 20 rows)
+    - **columns**: column names of the result, in order
+    - **row_count**: total number of rows the query returned
+    - **data**: result rows as dictionaries (at most `MAX_RESULT_ROWS`, default 100)
+    - **truncated**: true when `data` holds fewer rows than `row_count`
     """
     if not request.query.strip():
         raise HTTPException(status_code=400, detail="The query string cannot be empty.")
 
-    result = ask_data_analyst(request.query)
-
-    return QueryResponse(
-        answer=result.get("answer", ""),
-        sql_used=result.get("sql_used"),
-        row_count=result.get("row_count", 0),
-        data=result.get("data", []),
-    )
+    return QueryResponse(**ask_data_analyst(request.query))

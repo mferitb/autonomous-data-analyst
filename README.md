@@ -64,7 +64,8 @@ Getting the project up and running is incredibly simple thanks to Docker.
 2. The FastAPI backend receives the request and passes it to the LangChain SQL Agent.
 3. The Agent analyzes your PostgreSQL database schema, constructs a valid SQL query, and safely executes it.
 4. The Agent then formulates a plain-English answer based on the SQL results.
-5. A structured JSON response is sent back to the frontend containing all details.
+5. The backend takes the last SQL query the agent successfully ran and executes it itself, so `sql_used`, `columns`, `row_count` and `data` are always real database results, never text typed by the LLM. Only `answer` is written by the model.
+6. A structured JSON response is sent back to the frontend containing all details (at most `MAX_RESULT_ROWS` rows, default 100; `truncated` tells you when there were more).
 
 ---
 

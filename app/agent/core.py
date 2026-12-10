@@ -1,4 +1,5 @@
 import json
+import logging
 import re
 from typing import Any, Dict
 
@@ -6,8 +7,11 @@ from langchain_community.agent_toolkits import SQLDatabaseToolkit
 from langchain_community.agent_toolkits import create_sql_agent
 from langchain_ollama import ChatOllama
 from app.config import settings
+from app.agent.results import last_successful_query
 from app.agent.sql_guard import ReadOnlySQLDatabase
 from app.agent.tools import get_current_system_date
+
+logger = logging.getLogger(__name__)
 
 # 1. Database — read-only role, read-only session, statement timeout,
 #    and every query validated by sql_guard before it is executed.
@@ -51,9 +55,9 @@ can only read data.
 Your only job is to answer the user's question using the available SQL tools.
 Always use the tools — never refuse or make up an answer without querying the database.
 
-When you have the final result, write your Final Answer as a JSON code block with
-these four keys: "answer" (plain English summary), "sql_used" (the SQL you ran),
-"row_count" (integer), and "data" (array of result row objects, max 20 rows).
+When you have the result, write your Final Answer as a short plain-English summary
+that answers the question. Do not list every row and do not repeat the SQL: the
+application shows the executed query and its rows to the user itself.
 """
 
 
@@ -115,7 +119,11 @@ agent_executor = create_sql_agent(
     toolkit=toolkit,
     extra_tools=custom_tools,
     verbose=True,
-    agent_executor_kwargs={"handle_parsing_errors": _handle_parse_error},
+    agent_executor_kwargs={
+        "handle_parsing_errors": _handle_parse_error,
+        # Needed to recover the SQL the agent actually executed
+        "return_intermediate_steps": True,
+    },
     prefix=SYSTEM_PREFIX,
     max_iterations=20,
     max_execution_time=120,
@@ -124,69 +132,71 @@ agent_executor = create_sql_agent(
 
 # ── Public API ────────────────────────────────────────────────────────────────
 
+_LIMIT_MESSAGE = (
+    "The agent could not complete the query within the allowed steps. "
+    "Try rephrasing your question more specifically."
+)
+_FORMAT_MESSAGE = (
+    "The agent produced a result but could not format its answer correctly. "
+    "Try rephrasing your question."
+)
+
+
+def _empty_result(answer: str) -> Dict[str, Any]:
+    return {
+        "answer": answer,
+        "sql_used": None,
+        "columns": [],
+        "row_count": 0,
+        "data": [],
+        "truncated": False,
+    }
+
+
+def _answer_text(raw_output: str) -> str:
+    """Turn the agent's final output into the plain-English answer shown to the user."""
+    lowered = raw_output.lower()
+    if not raw_output.strip() or "iteration limit" in lowered or "time limit" in lowered:
+        return _LIMIT_MESSAGE
+
+    # Older-style or stray JSON answers: keep only the summary text
+    parsed = _extract_json(raw_output)
+    if isinstance(parsed, dict) and isinstance(parsed.get("answer"), str):
+        return parsed["answer"].strip()
+
+    if "output parsing error" in lowered or "could not parse" in lowered:
+        return _FORMAT_MESSAGE
+
+    return raw_output.strip()
+
+
 def ask_data_analyst(user_query: str) -> Dict[str, Any]:
     """
     Passes the natural language query from the user to the SQL agent.
-    Returns a structured dict: answer, sql_used, row_count, data.
+
+    Returns a dict with: answer, sql_used, columns, row_count, data, truncated.
+    Only `answer` is written by the LLM. The other fields come from re-running
+    the last SQL query the agent successfully executed, so the rows shown to the
+    user are always real database rows.
     """
     try:
         response = agent_executor.invoke({"input": user_query})
-        raw_output = response.get("output", "")
+    except Exception:
+        logger.exception("Agent failed for query: %r", user_query)
+        return _empty_result("The agent ran into an internal error. Please try again.")
 
-        # Detect iteration / time limit
-        if not raw_output or any(
-            kw in raw_output.lower()
-            for kw in ("iteration limit", "time limit")
-        ):
-            return {
-                "answer": (
-                    "The agent could not complete the query within the allowed steps. "
-                    "Try rephrasing your question more specifically."
-                ),
-                "sql_used": None,
-                "row_count": 0,
-                "data": [],
-            }
+    result = _empty_result(_answer_text(response.get("output") or ""))
 
-        # Detect when handle_parsing_errors fed back an error string as the output
-        if "output parsing error" in raw_output.lower() or "could not parse" in raw_output.lower():
-            # Try to rescue JSON embedded inside the error message
-            parsed = _extract_json(raw_output)
-            if parsed:
-                parsed.setdefault("sql_used", None)
-                parsed.setdefault("row_count", len(parsed.get("data", [])))
-                parsed.setdefault("data", [])
-                return parsed
-            return {
-                "answer": (
-                    "The agent produced a result but could not format it correctly. "
-                    "Try rephrasing your question."
-                ),
-                "sql_used": None,
-                "row_count": 0,
-                "data": [],
-            }
+    sql = last_successful_query(response.get("intermediate_steps"))
+    if sql is None:
+        return result
 
-        # Normal path: try to parse JSON from the output
-        parsed = _extract_json(raw_output)
-        if parsed:
-            parsed.setdefault("sql_used", None)
-            parsed.setdefault("row_count", len(parsed.get("data", [])))
-            parsed.setdefault("data", [])
-            return parsed
+    try:
+        result.update(db.fetch_result(sql, settings.MAX_RESULT_ROWS))
+        result["sql_used"] = sql
+    except Exception:
+        # The agent's query worked moments ago; if re-running it fails we still
+        # return the answer, but no rows we cannot vouch for.
+        logger.exception("Re-running the agent's SQL failed: %s", sql)
 
-        # Fallback: plain-text answer (model didn't return JSON)
-        return {
-            "answer": raw_output.strip(),
-            "sql_used": None,
-            "row_count": 0,
-            "data": [],
-        }
-
-    except Exception as e:
-        return {
-            "answer": f"Agent error: {str(e)}",
-            "sql_used": None,
-            "row_count": 0,
-            "data": [],
-        }
+    return result

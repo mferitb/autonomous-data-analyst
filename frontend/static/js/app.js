@@ -102,17 +102,31 @@ function renderResult(data) {
     body.appendChild(sqlWrap);
   }
 
-  // 3. Data table
-  if (data.data && data.data.length > 0) {
+  // 3. Data table (rows come from the executed query, not from the LLM)
+  const rows = data.data || [];
+  const keys = (data.columns && data.columns.length)
+    ? data.columns
+    : (rows.length ? Object.keys(rows[0]) : []);
+
+  if (data.sql_used && rows.length === 0) {
+    const empty = document.createElement('div');
+    empty.className   = 'res-label';
+    empty.textContent = '📊 The query returned no rows.';
+    body.appendChild(empty);
+  }
+
+  if (rows.length > 0) {
     const tableWrap = document.createElement('div');
     tableWrap.className = 'res-table-wrap';
 
     const label = document.createElement('div');
     label.className   = 'res-label';
-    label.textContent = `📊 Result Data (${data.data.length} row${data.data.length !== 1 ? 's' : ''})`;
+    const total = data.row_count || rows.length;
+    label.textContent = data.truncated
+      ? `📊 Result Data (showing ${rows.length} of ${total} rows)`
+      : `📊 Result Data (${total} row${total !== 1 ? 's' : ''})`;
     tableWrap.appendChild(label);
 
-    const keys  = Object.keys(data.data[0]);
     const table = document.createElement('table');
     table.className = 'res-table';
 

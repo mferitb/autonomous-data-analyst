@@ -6,13 +6,16 @@ a second, independent layer that rejects anything other than a single read-only
 query before it ever reaches PostgreSQL.
 """
 
-from typing import Any
+from typing import Any, Dict
 
 import sqlglot
 from langchain_community.utilities import SQLDatabase
+from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlglot import exp
 from sqlglot.errors import SqlglotError
+
+from app.agent.results import to_jsonable, unique_columns
 
 
 class UnsafeQueryError(SQLAlchemyError):
@@ -116,3 +119,29 @@ class ReadOnlySQLDatabase(SQLDatabase):
         if isinstance(command, str):
             validate_read_only(command)
         return super()._execute(command, *args, **kwargs)
+
+    def fetch_result(self, sql: str, max_rows: int) -> Dict[str, Any]:
+        """
+        Execute `sql` and return its real result as structured data.
+
+        Returns `columns`, up to `max_rows` rows in `data`, the total `row_count`
+        and whether `data` was `truncated`. Rows are streamed with a server-side
+        cursor, so counting a large result does not load it into memory.
+        """
+        validate_read_only(sql)
+        with self._engine.connect() as connection:
+            result = connection.execution_options(stream_results=True).execute(text(sql))
+            columns = unique_columns(list(result.keys()))
+            data = [
+                {col: to_jsonable(value) for col, value in zip(columns, row)}
+                for row in result.fetchmany(max_rows)
+            ]
+            row_count = len(data)
+            for chunk in result.partitions(1000):
+                row_count += len(chunk)
+        return {
+            "columns": columns,
+            "data": data,
+            "row_count": row_count,
+            "truncated": row_count > len(data),
+        }

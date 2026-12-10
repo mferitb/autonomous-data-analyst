@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     ANALYST_DB_PASSWORD: str = "analystpassword"
     SQL_STATEMENT_TIMEOUT_MS: int = 15000
 
+    # Maximum rows returned in the API response (row_count is still the full total)
+    MAX_RESULT_ROWS: int = 100
+
     @property
     def database_url(self) -> str:
         return f"postgresql+psycopg2://{quote_plus(self.POSTGRES_USER)}:{quote_plus(self.POSTGRES_PASSWORD)}@{self.POSTGRES_HOST}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
