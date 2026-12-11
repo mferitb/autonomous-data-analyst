@@ -12,7 +12,8 @@ services:
       ANALYST_DB_PASSWORD: ${ANALYST_DB_PASSWORD:-analystpassword}
     ports:
       # Only reachable from this machine; remove "127.0.0.1:" to expose it on your network
-      - "127.0.0.1:5432:5432"
+      # Host port: set DB_HOST_PORT if 5432 is taken (e.g. by a local PostgreSQL)
+      - "127.0.0.1:${DB_HOST_PORT:-5432}:5432"
     volumes:
       - ./database/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
       - ./database/readonly_role.sh:/docker-entrypoint-initdb.d/02-readonly_role.sh:ro

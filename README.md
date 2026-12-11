@@ -84,6 +84,7 @@ All settings are environment variables (or entries in `.env`; see [`.env.example
 | `MAX_RESULT_ROWS` | `100` | Rows returned per answer |
 | `SQL_STATEMENT_TIMEOUT_MS` | `15000` | Maximum run time of one SQL query |
 | `ANALYST_DB_USER` / `ANALYST_DB_PASSWORD` | `analyst_readonly` / … | Read-only database account |
+| `DB_HOST_PORT` | `5432` | Port the database container is published on (change it if a local PostgreSQL already uses 5432) |
 | `API_KEYS` | *(empty)* | Comma-separated keys required in the `X-API-Key` header; empty = no authentication |
 | `RATE_LIMIT_PER_MINUTE` | `10` | Questions per client (API key, or IP) per minute; `0` = unlimited |
 | `MAX_CONCURRENT_ANALYSES` | `2` | Questions processed at the same time; more get `429` |
