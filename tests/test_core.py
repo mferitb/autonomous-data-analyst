@@ -4,6 +4,8 @@ import pytest
 
 import app.agent.core as core
 from app.agent.core import AgentUnavailableError
+from app.config import settings
+from tests.conftest import FakeExecutor
 
 
 class TestAnswerText:
@@ -114,3 +116,23 @@ def test_get_analyst_raises_until_database_is_reachable_then_caches(monkeypatch)
     assert first.executor == "executor"
     assert core.get_analyst() is first  # and reused afterwards
     assert len(attempts) == 2
+
+
+_STOPPED = "Agent stopped due to iteration limit or time limit."
+
+
+def test_time_limit_is_told_apart_from_the_step_limit(fake_agent, monkeypatch):
+    fake_agent(executor=FakeExecutor(output=_STOPPED))
+
+    monkeypatch.setattr(settings, "AGENT_MAX_EXECUTION_TIME", 0.0)
+    answer = core.ask_data_analyst("total sales this month?")["answer"]
+    assert "ran out of time" in answer and "AGENT_MAX_EXECUTION_TIME" in answer
+
+    monkeypatch.setattr(settings, "AGENT_MAX_EXECUTION_TIME", 3600.0)
+    assert core.ask_data_analyst("total sales this month?")["answer"] == core._LIMIT_MESSAGE
+
+
+def test_prompt_tells_the_model_the_sql_dialect():
+    # Without it Llama falls back to MySQL functions such as MONTH(), which fail
+    assert "PostgreSQL" in core.SYSTEM_PREFIX
+    assert "{" not in core.SYSTEM_PREFIX  # it is part of a PromptTemplate

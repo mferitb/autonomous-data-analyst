@@ -2,6 +2,7 @@ import json
 import logging
 import re
 import threading
+import time
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Optional
 
@@ -35,6 +36,11 @@ intelligence system. You have READ-ONLY access to the analytics database: only s
 SELECT queries are allowed. Never attempt INSERT, UPDATE, DELETE, DDL or any other
 statement that changes data or settings; if the user asks for that, explain that you
 can only read data.
+
+The database is PostgreSQL: write PostgreSQL SQL only. For dates use CURRENT_DATE,
+date_trunc('month', CURRENT_DATE), EXTRACT(YEAR FROM some_date) and INTERVAL '1 month',
+and write date literals with a type, as in DATE '2026-01-31'. MySQL functions such as
+MONTH(), YEAR(), CURDATE() or DATE_SUB() do not exist in PostgreSQL.
 
 Your only job is to answer the user's question using the available SQL tools.
 Always use the tools — never refuse or make up an answer without querying the database.
@@ -226,6 +232,14 @@ _LIMIT_MESSAGE = (
     "The agent could not complete the query within the allowed steps. "
     "Try rephrasing your question more specifically."
 )
+
+
+def _time_limit_message() -> str:
+    return (
+        f"The agent ran out of time ({settings.AGENT_MAX_EXECUTION_TIME:g} s) before it "
+        "could finish. Local models can be slow, especially on the first question while "
+        "the model loads: try again, or raise AGENT_MAX_EXECUTION_TIME."
+    )
 _FORMAT_MESSAGE = (
     "The agent produced a result but could not format its answer correctly. "
     "Try rephrasing your question."
@@ -278,6 +292,7 @@ def ask_data_analyst(
     """
     analyst = get_analyst()
 
+    started = time.monotonic()
     try:
         if on_step is None:
             response = analyst.executor.invoke({"input": user_query})
@@ -293,7 +308,11 @@ def ask_data_analyst(
         logger.exception("Agent failed for query: %r", user_query)
         return _empty_result("The agent ran into an internal error. Please try again.")
 
-    result = _empty_result(_answer_text(response.get("output") or ""))
+    answer = _answer_text(response.get("output") or "")
+    # LangChain reports both limits with one message; the clock tells them apart
+    if answer == _LIMIT_MESSAGE and time.monotonic() - started >= settings.AGENT_MAX_EXECUTION_TIME:
+        answer = _time_limit_message()
+    result = _empty_result(answer)
 
     sql = last_successful_query(response.get("intermediate_steps"))
     if sql is None:
