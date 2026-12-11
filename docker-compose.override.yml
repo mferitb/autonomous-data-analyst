@@ -1,0 +1,8 @@
+# Development settings, applied automatically by `docker compose up`.
+# Skip this file in production: docker compose -f docker-compose.yml up -d --build
+services:
+  web:
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    volumes:
+      - ./app:/app/app
+      - ./frontend:/app/frontend

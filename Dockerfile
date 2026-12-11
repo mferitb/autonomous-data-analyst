@@ -1,27 +1,21 @@
-FROM python:3.11-slim as builder
-
-WORKDIR /app
-
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    libpq-dev \
-    && rm -rf /var/lib/apt/lists/*
-
-COPY requirements.txt .
-RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
-
 FROM python:3.11-slim
 
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
 WORKDIR /app
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    libpq5 \
-    && rm -rf /var/lib/apt/lists/*
+# psycopg2-binary ships its own libpq, so no compiler or system packages are needed.
+COPY requirements.txt constraints.txt ./
+RUN pip install -r requirements.txt -c constraints.txt
 
-COPY --from=builder /install /usr/local
-COPY . .
+# Only what the server runs; tests, docs and the database scripts stay out of the image.
+COPY app ./app
+COPY frontend ./frontend
 
-RUN useradd -m appuser && chown -R appuser:appuser /app
+RUN useradd --create-home --uid 10001 appuser
 USER appuser
 
 EXPOSE 8000

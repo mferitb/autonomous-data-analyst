@@ -87,6 +87,7 @@ main {
   padding: 0.3rem 0.9rem;
   font-size: 0.8rem;
   font-weight: 500;
+  font-family: inherit;
   cursor: pointer;
   transition: background 0.18s, transform 0.14s;
   user-select: none;
@@ -105,7 +106,7 @@ textarea#query {
   border: 2px solid var(--gray-300);
   border-radius: 12px;
   padding: 1rem 1.1rem;
-  font-family: 'Inter', sans-serif;
+  font-family: var(--font-sans);
   font-size: 0.95rem;
   color: var(--text-dark);
   transition: border-color 0.2s, box-shadow 0.2s;
@@ -145,6 +146,8 @@ button#submit-btn:hover:not(:disabled) {
 }
 
 button#submit-btn:disabled { opacity: 0.7; cursor: not-allowed; }
+button#submit-btn, .secondary-btn { white-space: nowrap; }
+.submit-row { gap: 0.8rem; }
 
 /* ── SPINNER ── */
 .spinner {
@@ -218,7 +221,7 @@ button#submit-btn:disabled { opacity: 0.7; cursor: not-allowed; }
 .res-sql {
   background: #0d1b2e;
   color: #90caf9;
-  font-family: 'Fira Code', monospace;
+  font-family: var(--font-mono);
   font-size: 0.82rem;
   padding: 1rem 1.2rem;
   border-radius: 10px;
@@ -255,6 +258,10 @@ button#submit-btn:disabled { opacity: 0.7; cursor: not-allowed; }
   margin-bottom: 0.5rem;
   user-select: none;
   transition: color 0.18s;
+  background: none;
+  border: none;
+  padding: 0;
+  font-family: inherit;
 }
 
 .res-json-toggle:hover { color: var(--blue-700); }
@@ -264,13 +271,12 @@ button#submit-btn:disabled { opacity: 0.7; cursor: not-allowed; }
   border: 1px solid var(--gray-300);
   border-radius: 8px;
   padding: 1rem;
-  font-family: 'Fira Code', monospace;
+  font-family: var(--font-mono);
   font-size: 0.8rem;
   color: #333;
   overflow-x: auto;
   white-space: pre-wrap;
   word-break: break-word;
-  display: none;
 }
 
 /* ── HISTORY ── */
@@ -299,6 +305,9 @@ button#submit-btn:disabled { opacity: 0.7; cursor: not-allowed; }
   display: flex;
   align-items: center;
   gap: 8px;
+  width: 100%;
+  text-align: left;
+  font-family: inherit;
 }
 
 .history-item:hover {
@@ -308,3 +317,216 @@ button#submit-btn:disabled { opacity: 0.7; cursor: not-allowed; }
 }
 
 .history-item::before { content: '↩'; font-size: 0.9rem; opacity: 0.6; }
+
+/* ── SUBMIT ACTIONS / PROGRESS ── */
+.submit-actions { display: flex; align-items: center; gap: 0.6rem; }
+
+.secondary-btn {
+  background: var(--white);
+  color: var(--blue-700);
+  border: 1px solid var(--blue-200);
+  border-radius: 11px;
+  padding: 0.7rem 1.2rem;
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.secondary-btn:hover { background: var(--blue-50); }
+
+.progress-note {
+  min-height: 1.2em;
+  margin-top: 0.7rem;
+  font-size: 0.8rem;
+  color: var(--text-mid);
+  text-align: right;
+}
+
+.link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--blue-700);
+  cursor: pointer;
+}
+.link-btn:hover { text-decoration: underline; }
+
+/* ── ERROR BOX ── */
+.res-answer.error {
+  border-left-color: var(--error);
+  background: #fff5f5;
+  color: var(--error);
+  white-space: pre-line;
+}
+
+/* ── TABLE: numbers right-aligned ── */
+.res-table th.num,
+.res-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* ── HISTORY HEADER ── */
+.history-head { display: flex; align-items: baseline; justify-content: space-between; }
+
+/* ── BAR CHART ──
+   Single series: one color, bars <= 20px thick, square at the zero baseline,
+   4px rounded data end, 2px of air between bars, recessive axis. */
+.res-chart { margin: 0 0 1.2rem; }
+
+.chart-plot { display: flex; flex-direction: column; }
+
+.chart-row,
+.chart-axis {
+  display: grid;
+  grid-template-columns: minmax(6rem, 30%) 1fr;
+  align-items: center;
+  column-gap: 0.8rem;
+}
+
+.chart-row {
+  min-height: 24px;            /* hit target larger than the bar itself */
+  padding: 2px 0;              /* the 2px gap between bars */
+  border-radius: 4px;
+  cursor: default;
+}
+.chart-row:hover .chart-bar,
+.chart-row:focus-visible .chart-bar { background: var(--blue-700); }
+
+.chart-cat {
+  font-size: 0.8rem;
+  color: var(--text-dark);
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chart-track {
+  position: relative;
+  height: 20px;
+  margin-right: 4.5rem;        /* room for the value label at the longest bar */
+  border-left: 1px solid var(--gray-300);   /* zero baseline */
+}
+
+.chart-bar {
+  display: block;
+  height: 100%;
+  max-height: 20px;
+  min-width: 1px;
+  background: var(--blue-500);
+  border-radius: 0 4px 4px 0;
+  transition: background 0.15s;
+}
+
+.chart-value {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  margin-left: 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-dark);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-axis { margin-top: 4px; }
+
+.chart-ticks {
+  position: relative;
+  height: 1.2em;
+  margin-right: 4.5rem;
+  border-top: 1px solid var(--gray-300);
+}
+
+.chart-tick {
+  position: absolute;
+  top: 3px;
+  transform: translateX(-50%);
+  font-size: 0.7rem;
+  color: var(--text-mid);
+  font-variant-numeric: tabular-nums;
+}
+.chart-tick:first-child { transform: none; }
+
+.chart-tooltip {
+  position: absolute;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0.45rem 0.7rem;
+  background: var(--white);
+  border: 1px solid var(--gray-300);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(13, 43, 94, 0.15);
+  pointer-events: none;
+  font-size: 0.78rem;
+  color: var(--text-mid);
+}
+.chart-tooltip strong { font-size: 0.9rem; color: var(--text-dark); font-variant-numeric: tabular-nums; }
+
+/* ── API KEY FORM ── */
+.api-key-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.9rem;
+  padding: 0.9rem 1rem;
+  background: var(--blue-50);
+  border: 1px solid var(--blue-200);
+  border-radius: 12px;
+}
+.api-key-row label { flex-basis: 100%; font-size: 0.82rem; font-weight: 600; color: var(--blue-900); }
+.api-key-row input {
+  flex: 1 1 14rem;
+  padding: 0.6rem 0.8rem;
+  border: 2px solid var(--gray-300);
+  border-radius: 10px;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+}
+.api-key-row input:focus { border-color: var(--blue-400); outline: none; }
+
+/* ── AGENT STEPS (live progress) ── */
+.agent-steps {
+  margin-top: 0.6rem;
+  font-size: 0.82rem;
+  color: var(--text-mid);
+}
+.agent-steps summary {
+  cursor: pointer;
+  width: fit-content;
+  font-weight: 600;
+  color: var(--blue-700);
+}
+.agent-steps-list {
+  margin: 0.5rem 0 0;
+  padding: 0 0 0 1.4rem;
+  display: grid;
+  gap: 0.35rem;
+}
+.agent-step { color: var(--text-dark); }
+.agent-step.current::after { content: " …"; color: var(--text-mid); }
+.agent-step-detail {
+  display: block;
+  margin-top: 0.2rem;
+  padding: 0.35rem 0.55rem;
+  background: var(--gray-100);
+  border: 1px solid var(--gray-200);
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  color: var(--text-dark);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 7.5em;
+  overflow: auto;
+}
+.agent-step-error {
+  display: block;
+  margin-top: 0.2rem;
+  color: var(--error);
+}

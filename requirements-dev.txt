@@ -1,0 +1,4 @@
+# Tools for development and CI (not installed in the Docker image)
+#   pip install -r requirements.txt -r requirements-dev.txt -c constraints.txt
+pytest==9.2.0
+ruff==0.17.6

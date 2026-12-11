@@ -1,8 +1,25 @@
-fastapi[all]>=0.100.0
-sqlalchemy>=2.0.0
-psycopg2-binary>=2.9.9
-langchain>=0.1.0
-langchain-community>=0.0.10
-langchain-ollama>=0.1.0
-pydantic>=2.0.0
-pydantic-settings>=2.0.0
+# Direct dependencies, pinned to the versions the app is tested with.
+# Transitive dependencies are pinned in constraints.txt:
+#   pip install -r requirements.txt -c constraints.txt
+# To upgrade: change a version here, install into a clean virtualenv, run the
+# tests, then regenerate constraints.txt with `pip freeze > constraints.txt`.
+
+# Web
+fastapi==0.166.0
+uvicorn[standard]==0.56.0
+
+# Database
+sqlalchemy==2.1.10
+psycopg2-binary==2.9.13
+sqlglot==30.40.0
+
+# Agent / LLM
+langchain-core==1.9.3
+langchain-classic==1.1.0
+langchain-ollama==1.2.0
+ollama==0.6.5
+httpx==0.29.0
+
+# Settings
+pydantic==2.14.4
+pydantic-settings==2.16.4
